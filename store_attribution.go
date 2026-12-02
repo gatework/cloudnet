@@ -31,44 +31,7 @@ func tagField(k string) string {
 }
 
 func attribute(r Resource, a *Assignment) []Attribution {
-	observed := map[[2]string]bool{}
-	add := func(k, v string) {
-		if tagField(k) != "" && strings.TrimSpace(v) != "" {
-			observed[[2]string{k, v}] = true
-		}
-	}
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case map[string]string:
-			for k, v := range x {
-				add(k, v)
-			}
-		case map[string]any:
-			for _, pair := range [][2]string{{"Key", "Value"}, {"TagKey", "TagValue"}, {"key", "value"}} {
-				if k, ok := x[pair[0]].(string); ok {
-					add(k, fieldString(x[pair[1]]))
-					return
-				}
-			}
-			for k, v := range x {
-				if k == "Tag" || k == "Tags" {
-					walk(v)
-				} else {
-					add(k, fieldString(v))
-				}
-			}
-		case []any:
-			for _, v := range x {
-				walk(v)
-			}
-		case []map[string]any:
-			for _, v := range x {
-				walk(v)
-			}
-		}
-	}
-	walk(r.Fields["tags"])
+	observed := observedTags(r.Fields["tags"])
 	var result []Attribution
 	options := map[string]map[string]bool{}
 	for ev := range observed {
@@ -109,4 +72,46 @@ func attribute(r Resource, a *Assignment) []Attribution {
 		return cmp.Or(strings.Compare(a.Field, b.Field), strings.Compare(a.Tag, b.Tag), strings.Compare(a.Value, b.Value))
 	})
 	return result
+}
+
+func observedTags(tags any) map[[2]string]bool {
+	observed := map[[2]string]bool{}
+	add := func(k, v string) {
+		if tagField(k) != "" && strings.TrimSpace(v) != "" {
+			observed[[2]string{k, v}] = true
+		}
+	}
+	var walk func(any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case map[string]string:
+			for k, v := range x {
+				add(k, v)
+			}
+		case map[string]any:
+			for _, pair := range [][2]string{{"Key", "Value"}, {"TagKey", "TagValue"}, {"key", "value"}} {
+				if k, ok := x[pair[0]].(string); ok {
+					add(k, fieldString(x[pair[1]]))
+					return
+				}
+			}
+			for k, v := range x {
+				if k == "Tag" || k == "Tags" {
+					walk(v)
+				} else {
+					add(k, fieldString(v))
+				}
+			}
+		case []any:
+			for _, v := range x {
+				walk(v)
+			}
+		case []map[string]any:
+			for _, v := range x {
+				walk(v)
+			}
+		}
+	}
+	walk(tags)
+	return observed
 }

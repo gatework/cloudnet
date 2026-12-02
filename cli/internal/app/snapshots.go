@@ -6,8 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	cn "github.com/gatework/cloudnet"
 	"github.com/spf13/cobra"
+
+	cn "github.com/gatework/cloudnet"
 )
 
 func readSnapshotFile(path string, out *cn.Snapshot) error {
@@ -45,7 +46,7 @@ func readSnapshotFile(path string, out *cn.Snapshot) error {
 func (app *application) snapshots() *cobra.Command {
 	s := group("snapshot", "固定的采集证据")
 	s.AddCommand(cmd("list", "列出历史批次", 0, func(c *cobra.Command, _ []string) error {
-		if e := app.dbOpen(); e != nil {
+		if e := app.dbOpen(c.Context()); e != nil {
 			return e
 		}
 		x, e := app.store.ListSnapshots(c.Context())
@@ -58,7 +59,7 @@ func (app *application) snapshots() *cobra.Command {
 			if app.snapshot != "" && app.snapshot != a[0] {
 				return fmt.Errorf("%w: --snapshot differs from requested ID", errUsage)
 			}
-			if e := app.dbOpen(); e != nil {
+			if e := app.dbOpen(c.Context()); e != nil {
 				return e
 			}
 			x, e := app.store.Snapshot(c.Context(), a[0])
@@ -72,7 +73,7 @@ func (app *application) snapshots() *cobra.Command {
 			if e := readSnapshotFile(a[0], &snap); e != nil {
 				return fmt.Errorf("%w: %w", errUsage, e)
 			}
-			if e := app.dbOpen(); e != nil {
+			if e := app.dbOpen(c.Context()); e != nil {
 				return e
 			}
 			id, e := app.store.SaveSnapshot(c.Context(), snap)

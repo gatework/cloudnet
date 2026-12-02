@@ -36,6 +36,8 @@ type RouteDestination struct {
 	Prefixes   []netip.Prefix `json:"prefixes"`
 	Unresolved bool           `json:"unresolved,omitempty"`
 }
+
+// RouteMatch contains the longest-prefix candidates and whether unresolved routes remain.
 type RouteMatch struct {
 	Candidates []ResourceRef `json:"candidates"`
 	Unresolved bool          `json:"unresolved"`

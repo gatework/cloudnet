@@ -33,10 +33,40 @@ func esaTarget(key string, numeric bool) func(cn.ResourceRef) (map[string]any, e
 func esaSpecs() []Spec {
 	site := Spec{Kind: "esa-site", Product: "esa", Global: true, List: "ListSites", Items: "Sites", ID: "SiteId", Name: "SiteName", State: "Status", Page: "number", SizeParam: "PageSize", Fields: deliveryFields("SiteName SiteId Status AccessType Coverage CnameZone NameServerList VerifyCode PlanName InstanceId ResourceGroupId")}
 	site.Actions = []Action{deliveryAction("create", "CreateSite", "create", "", "SiteId", "SiteName AccessType Coverage InstanceId ResourceGroupId"), numberTarget(deliveryUpdate("UpdateSiteCoverage", "SiteId", "Coverage")), numberTarget(deliveryAction("verify", "VerifySite", "task", "SiteId", "", "")), numberTarget(deliveryAction("pause-proxy", "UpdateSitePause", "task", "SiteId", "", "Paused")), numberTarget(deliveryAction("stop", "StopSite", "task", "SiteId", "", "")), numberTarget(deliveryAction("recover", "RecoverSite", "task", "SiteId", "", "")), numberTarget(deliveryAction("delete", "DeleteSite", "delete", "SiteId", "", "")), numberTarget(deliveryAction("purge", "PurgeCaches", "task", "SiteId", "TaskId", "Content Type Force")), numberTarget(deliveryAction("preload", "PreloadCaches", "task", "SiteId", "TaskId", "Content"))}
-	child := func(kind, method, items, id, name, status, fields string) Spec {
-		return Spec{Kind: "esa-" + kind, Product: "esa", Global: true, ParentKind: site.Kind, ParentQuery: numericParent("SiteId"), List: method, Items: items, ID: id, Name: name, State: status, Page: "number", SizeParam: "PageSize", Fields: deliveryFields(fields)}
+	record := esaProxyRecord()
+	pool := esaOriginPool(&site)
+	rules := esaRuleSpecs(&site)
+	cert := esaCertificate(&site)
+	specs := []Spec{site, record, pool, cert}
+	specs = append(specs, rules...)
+	for _, kind := range []string{"purge", "preload"} {
+		method := "DescribePurgeTasks"
+		if kind == "preload" {
+			method = "DescribePreloadTasks"
+		}
+		t := esaChild(kind+"-task", method, "Tasks", "TaskId", "", "Status", "TaskId Status Type Process CreateTime")
+		if kind == "preload" {
+			delete(t.Fields, "Type")
+		}
+		t.Project = func(r *cn.Resource, p *cn.Resource, raw map[string]any) []cn.Relation {
+			if c := numberField(raw["Content"]); c != "" {
+				r.Ref.ID += "/" + urlEvidenceKey(c)
+			}
+			return dependentID(r, p, raw)
+		}
+		specs = append(specs, t)
 	}
-	record := child("record", "ListRecords", "Records", "RecordId", "RecordName", "", "SiteId RecordId RecordName RecordCname RecordType RecordSourceType Proxied Ttl HostPolicy HttpPorts HttpsPorts")
+
+	metrics := Spec{Kind: "esa-traffic", Product: "esa", Global: true, ParentKind: site.Kind, ParentQuery: numericParent("SiteId"), List: "DescribeSiteTimeSeriesData", Items: ".", Page: "single", Defaults: map[string]any{"Fields": []any{map[string]any{"FieldName": "Traffic"}}}, Fields: deliveryFields("StartTime EndTime Interval SamplingRate Data SummarizedData"), Project: func(r *cn.Resource, p *cn.Resource, _ map[string]any) []cn.Relation { r.Ref.ID = p.Ref.ID; return nil }}
+	return append(specs, metrics)
+}
+
+func esaChild(kind, method, items, id, name, status, fields string) Spec {
+	return Spec{Kind: "esa-" + kind, Product: "esa", Global: true, ParentKind: "esa-site", ParentQuery: numericParent("SiteId"), List: method, Items: items, ID: id, Name: name, State: status, Page: "number", SizeParam: "PageSize", Fields: deliveryFields(fields)}
+}
+
+func esaProxyRecord() Spec {
+	record := esaChild("record", "ListRecords", "Records", "RecordId", "RecordName", "", "SiteId RecordId RecordName RecordCname RecordType RecordSourceType Proxied Ttl HostPolicy HttpPorts HttpsPorts")
 	record.Defaults = map[string]any{"Proxied": true}
 	record.Project = func(r *cn.Resource, _ *cn.Resource, raw map[string]any) []cn.Relation {
 		if x := at(raw, "Data.Value"); edgeAddress(scalar(x)) {
@@ -65,6 +95,10 @@ func esaSpecs() []Spec {
 		return nil
 	}
 	record.Actions = []Action{recCreate, recUpdate, numberTarget(deliveryAction("set-origin", "UpdateRecord", "task", "RecordId", "", "Data SourceType")), numberTarget(deliveryAction("delete", "DeleteRecord", "delete", "RecordId", "", ""))}
+	return record
+}
+
+func esaOriginPool(site *Spec) Spec {
 	safeOrigins := func(_ cn.ResourceRef, p map[string]any) error {
 		v, ok := p["Origins"]
 		if !ok {
@@ -72,7 +106,7 @@ func esaSpecs() []Spec {
 		}
 		rows := objectsOf(v)
 		if len(rows) == 0 {
-			return errors.New("Origins must contain origin objects")
+			return errors.New("parameter Origins must contain origin objects")
 		}
 		for _, item := range rows {
 			for k := range item {
@@ -85,7 +119,7 @@ func esaSpecs() []Spec {
 		}
 		return nil
 	}
-	pool := child("origin-pool", "ListOriginPools", "OriginPools", "Id", "Name", "", "SiteId Name Enabled RecordName ReferenceLBCount")
+	pool := esaChild("origin-pool", "ListOriginPools", "OriginPools", "Id", "Name", "", "SiteId Name Enabled RecordName ReferenceLBCount")
 	pool.Project = func(r *cn.Resource, p *cn.Resource, raw map[string]any) []cn.Relation {
 		dependentID(r, p, raw)
 		var out []any
@@ -114,13 +148,17 @@ func esaSpecs() []Spec {
 	poolCreate.Inputs = strings.Fields("Name Enabled Origins")
 	site.Actions = append(site.Actions, poolCreate)
 	pool.Actions = []Action{poolUpdate, poolDel}
+	return pool
+}
+
+func esaRuleSpecs(site *Spec) []Spec {
 	var rules []Spec
 	for _, kind := range []string{"cache", "origin"} {
 		native, extra := "CacheRule", "BrowserCacheMode BrowserCacheTtl BypassCache EdgeCacheMode EdgeCacheTtl QueryString QueryStringMode ServeStale"
 		if kind == "origin" {
 			native, extra = "OriginRule", "OriginHost OriginHttpPort OriginHttpsPort OriginScheme OriginSni OriginVerify DnsRecord"
 		}
-		s := child(kind+"-rule", "List"+native+"s", "Configs", "ConfigId", "RuleName", "RuleEnable", "ConfigId ConfigType Rule RuleName RuleEnable Sequence SiteVersion "+extra)
+		s := esaChild(kind+"-rule", "List"+native+"s", "Configs", "ConfigId", "RuleName", "RuleEnable", "ConfigId ConfigType Rule RuleName RuleEnable Sequence SiteVersion "+extra)
 		s.Project = func(r *cn.Resource, parent *cn.Resource, raw map[string]any) []cn.Relation {
 			if rule := scalar(r.Fields["Rule"]); rule != "" && !safeESAExpression(rule) {
 				delete(r.Fields, "Rule")
@@ -139,7 +177,11 @@ func esaSpecs() []Spec {
 		s.Actions = []Action{update, seq, del}
 		rules = append(rules, s)
 	}
-	cert := child("certificate", "ListCertificates", "Result", "Id", "Name", "Status", "Id CasId CommonName CreateTime FingerprintSha256 Name NotAfter NotBefore Region SAN SerialNumber Type Status")
+	return rules
+}
+
+func esaCertificate(site *Spec) Spec {
+	cert := esaChild("certificate", "ListCertificates", "Result", "Id", "Name", "Status", "Id CasId CommonName CreateTime FingerprintSha256 Name NotAfter NotBefore Region SAN SerialNumber Type Status")
 	cert.Project = func(r *cn.Resource, p *cn.Resource, raw map[string]any) []cn.Relation {
 		dependentID(r, p, raw)
 		id := numberField(raw["CasId"])
@@ -164,26 +206,5 @@ func esaSpecs() []Spec {
 	set.Inputs = strings.Fields("Type CasId Region Certificate PrivateKey Name")
 	site.Actions = append(site.Actions, set, numberTarget(deliveryAction("apply-free-certificate", "ApplyCertificate", "task", "SiteId", "", "Domains AlgType Type")))
 	cert.Actions = []Action{rotate, delCert}
-	specs := []Spec{site, record, pool, cert}
-	specs = append(specs, rules...)
-	for _, kind := range []string{"purge", "preload"} {
-		method := "DescribePurgeTasks"
-		if kind == "preload" {
-			method = "DescribePreloadTasks"
-		}
-		t := child(kind+"-task", method, "Tasks", "TaskId", "", "Status", "TaskId Status Type Process CreateTime")
-		if kind == "preload" {
-			delete(t.Fields, "Type")
-		}
-		t.Project = func(r *cn.Resource, p *cn.Resource, raw map[string]any) []cn.Relation {
-			if c := numberField(raw["Content"]); c != "" {
-				r.Ref.ID += "/" + urlEvidenceKey(c)
-			}
-			return dependentID(r, p, raw)
-		}
-		specs = append(specs, t)
-	}
-
-	metrics := Spec{Kind: "esa-traffic", Product: "esa", Global: true, ParentKind: site.Kind, ParentQuery: numericParent("SiteId"), List: "DescribeSiteTimeSeriesData", Items: ".", Page: "single", Defaults: map[string]any{"Fields": []any{map[string]any{"FieldName": "Traffic"}}}, Fields: deliveryFields("StartTime EndTime Interval SamplingRate Data SummarizedData"), Project: func(r *cn.Resource, p *cn.Resource, _ map[string]any) []cn.Relation { r.Ref.ID = p.Ref.ID; return nil }}
-	return append(specs, metrics)
+	return cert
 }

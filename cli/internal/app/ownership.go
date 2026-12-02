@@ -3,9 +3,10 @@ package app
 import (
 	"fmt"
 
+	"github.com/spf13/cobra"
+
 	cn "github.com/gatework/cloudnet"
 	"github.com/gatework/cloudnet/providers/aliyun"
-	"github.com/spf13/cobra"
 )
 
 func (app *application) edgeOwnership() *cobra.Command {
@@ -18,36 +19,7 @@ func (app *application) edgeOwnership() *cobra.Command {
 			desc = "调用云端 DNS 或文件归属验证"
 		}
 		command := cmd(op+" DOMAIN", desc, 1, func(c *cobra.Command, args []string) error {
-			if app.offline || app.snapshot != "" {
-				return fmt.Errorf("%w: domain ownership requires a live cloud read", errUsage)
-			}
-			if product != "cdn" && product != "dcdn" {
-				return fmt.Errorf("%w: --product must be cdn or dcdn", errUsage)
-			}
-			if op == "verify" && method != "dnsCheck" && method != "fileCheck" {
-				return fmt.Errorf("%w: --method must be dnsCheck or fileCheck", errUsage)
-			}
-			profile, e := app.profile(app.account)
-			if e != nil {
-				return e
-			}
-			p, e := app.provider(profile.Account)
-			if e != nil {
-				return e
-			}
-			ref := cn.ResourceRef{Provider: "aliyun", Account: profile.Account, Kind: product + "-domain", ID: args[0]}
-			var result aliyun.DomainOwnership
-			if op == "challenge" {
-				result, e = p.DomainOwnershipChallenge(c.Context(), ref)
-			} else {
-				result, e = p.VerifyDomainOwnership(c.Context(), ref, method)
-			}
-			if result.RequestID != "" {
-				if err := app.output(c, result); err != nil {
-					return err
-				}
-			}
-			return e
+			return app.runOwnership(c, args[0], product, op, method)
 		})
 		if op == "verify" {
 			command.Flags().StringVar(&method, "method", "dnsCheck", "dnsCheck 或 fileCheck")
@@ -55,4 +27,36 @@ func (app *application) edgeOwnership() *cobra.Command {
 		g.AddCommand(command)
 	}
 	return g
+}
+func (app *application) runOwnership(c *cobra.Command, domain, product, op, method string) error {
+	if app.offline || app.snapshot != "" {
+		return fmt.Errorf("%w: domain ownership requires a live cloud read", errUsage)
+	}
+	if product != "cdn" && product != "dcdn" {
+		return fmt.Errorf("%w: --product must be cdn or dcdn", errUsage)
+	}
+	if op == "verify" && method != "dnsCheck" && method != "fileCheck" {
+		return fmt.Errorf("%w: --method must be dnsCheck or fileCheck", errUsage)
+	}
+	profile, e := app.profile(app.account)
+	if e != nil {
+		return e
+	}
+	p, e := app.provider(profile.Account)
+	if e != nil {
+		return e
+	}
+	ref := cn.ResourceRef{Provider: "aliyun", Account: profile.Account, Kind: product + "-domain", ID: domain}
+	var result aliyun.DomainOwnership
+	if op == "challenge" {
+		result, e = p.DomainOwnershipChallenge(c.Context(), ref)
+	} else {
+		result, e = p.VerifyDomainOwnership(c.Context(), ref, method)
+	}
+	if result.RequestID != "" {
+		if err := app.output(c, result); err != nil {
+			return err
+		}
+	}
+	return e
 }

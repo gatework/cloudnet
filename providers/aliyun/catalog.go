@@ -1,4 +1,3 @@
-// Package aliyun adapts Alibaba Cloud's generated Go product clients.
 package aliyun
 
 import (
@@ -27,10 +26,14 @@ type Spec struct {
 	// Project can derive identities, fields and relations from an allowlisted projection.
 	Project func(*cn.Resource, *cn.Resource, map[string]any) []cn.Relation
 }
+
+// Link maps a native identifier field to a related resource and relation type.
 type Link struct {
 	Path, Kind, Relation string
 	Global               bool
 }
+
+// Action describes a supported native mutation and its request and readback contracts.
 type Action struct {
 	Product                                                      string // optional product for an associated service operation
 	Name, Method, TargetParam, RegionParam, TokenParam, ResultID string
@@ -43,6 +46,8 @@ type Action struct {
 	Validate    func(cn.ResourceRef, map[string]any) error
 	TargetQuery func(cn.ResourceRef) (map[string]any, error)
 }
+
+// Caller invokes an Aliyun product method within a selected account and region.
 type Caller interface {
-	Call(context.Context, string, string, string, string, map[string]any) (map[string]any, error)
+	Call(ctx context.Context, product, account, region, method string, params map[string]any) (map[string]any, error)
 }

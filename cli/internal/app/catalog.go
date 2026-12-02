@@ -4,14 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	cn "github.com/gatework/cloudnet"
 	"github.com/gatework/cloudnet/providers/aliyun"
-	"github.com/spf13/cobra"
 )
 
 func selectCapabilities(product string, requested []string) ([]cn.Capability, error) {
@@ -69,23 +71,7 @@ func (app *application) capabilities() *cobra.Command {
 		if app.jsonOutput || app.format == "json" {
 			return app.output(c, list)
 		}
-		w := tabwriter.NewWriter(c.OutOrStdout(), 0, 4, 2, ' ', 0)
-		fmt.Fprintln(w, "PRODUCT\tKIND\tSCOPE / PARENT\tACTIONS")
-		for _, v := range list {
-			scope := v.Parent
-			if scope == "" {
-				scope = "regional"
-				if v.Global {
-					scope = "global"
-				}
-			}
-			actions := make([]string, 0, len(v.Actions))
-			for _, act := range v.Actions {
-				actions = append(actions, act.Name)
-			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", v.Product, v.Kind, scope, strings.Join(actions, ", "))
-		}
-		return w.Flush()
+		return writeCapabilityTable(c.OutOrStdout(), list)
 	}}
 	c.Flags().StringVar(&product, "product", "", "阿里云产品代码，如 vpc、cbn、cloudfw、slb、cdn")
 	return c
@@ -93,51 +79,11 @@ func (app *application) capabilities() *cobra.Command {
 
 func (app *application) collect(ctx context.Context, product string, kinds []string) (cn.Snapshot, error) {
 	var snap cn.Snapshot
-	catalog, e := selectCapabilities(product, kinds)
+	targets, e := app.inventoryTargets(product, kinds)
 	if e != nil {
 		return snap, e
 	}
-	profiles, e := app.profiles()
-	if e != nil {
-		return snap, e
-	}
-	type target struct {
-		profile                      aliyun.Profile
-		regions, repositories, kinds []string
-	}
-	var targets []target
-	names, e := profileNames(profiles, app.account)
-	if e != nil {
-		return snap, e
-	}
-	for _, name := range names {
-		p := profiles[name]
-		regions, repos := p.Regions, p.CertificateScopes()
-		if app.region != "" {
-			if app.region != "global" && !slices.Contains(regions, app.region) && !slices.Contains(repos, app.region) {
-				continue
-			}
-			regions = slices.DeleteFunc(slices.Clone(regions), func(r string) bool { return r != app.region })
-			repos = slices.DeleteFunc(slices.Clone(repos), func(r string) bool { return r != app.region })
-		}
-		var applicable []string
-		for _, c := range catalog {
-			scopes := regions
-			if c.Product == "cas" {
-				scopes = repos
-			}
-			if c.Global || (app.region != "global" && len(scopes) > 0) {
-				applicable = append(applicable, c.Kind)
-			}
-		}
-		if len(applicable) > 0 {
-			targets = append(targets, target{p, regions, repos, applicable})
-		}
-	}
-	if len(targets) == 0 {
-		return snap, fmt.Errorf("%w: no configured scope matches the selected kinds, account %q and region %q", errUsage, app.account, app.region)
-	}
-	if e = app.dbOpen(); e != nil {
+	if e = app.dbOpen(ctx); e != nil {
 		return snap, e
 	}
 	snap.At = time.Now().UTC()
@@ -198,4 +144,74 @@ func (app *application) syncCmd() *cobra.Command {
 	c.Flags().StringVar(&product, "product", "", "只采集指定产品，如 vpc、slb、cdn")
 	c.Flags().StringSliceVar(&kinds, "kind", nil, "采集的资源类型，默认全部")
 	return c
+}
+
+func writeCapabilityTable(out io.Writer, list []cn.Capability) error {
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "PRODUCT\tKIND\tSCOPE / PARENT\tACTIONS")
+	for _, v := range list {
+		scope := v.Parent
+		if scope == "" {
+			scope = "regional"
+			if v.Global {
+				scope = "global"
+			}
+		}
+		actions := make([]string, 0, len(v.Actions))
+		for _, act := range v.Actions {
+			actions = append(actions, act.Name)
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", v.Product, v.Kind, scope, strings.Join(actions, ", "))
+	}
+	return w.Flush()
+}
+
+type inventoryTarget struct {
+	profile                      aliyun.Profile
+	regions, repositories, kinds []string
+}
+
+func (app *application) inventoryTargets(product string, kinds []string) ([]inventoryTarget, error) {
+	catalog, e := selectCapabilities(product, kinds)
+	if e != nil {
+		return nil, e
+	}
+	profiles, e := app.profiles()
+	if e != nil {
+		return nil, e
+	}
+	var targets []inventoryTarget
+	names, e := profileNames(profiles, app.account)
+	if e != nil {
+		return nil, e
+	}
+	for _, name := range names {
+		p := profiles[name]
+		regions, repos := p.Regions, p.CertificateScopes()
+		if app.region != "" {
+			if app.region != "global" && !slices.Contains(regions, app.region) && !slices.Contains(repos, app.region) {
+				continue
+			}
+			regions = slices.DeleteFunc(slices.Clone(regions), func(r string) bool { return r != app.region })
+			repos = slices.DeleteFunc(slices.Clone(repos), func(r string) bool { return r != app.region })
+		}
+		var applicable []string
+		for _, c := range catalog {
+			scopes := regions
+			if c.Product == "cas" {
+				scopes = repos
+			}
+			if c.Global || (app.region != "global" && len(scopes) > 0) {
+				applicable = append(applicable, c.Kind)
+			}
+		}
+		if len(applicable) > 0 {
+			targets = append(targets, inventoryTarget{p, regions, repos, applicable})
+		}
+	}
+	if len(targets) == 0 {
+		return nil, fmt.Errorf("%w: no configured scope matches the selected kinds, account %q and region %q", errUsage, app.account, app.region)
+	}
+
+	return targets, nil
 }

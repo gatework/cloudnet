@@ -1,6 +1,19 @@
 package aliyun
 
+import "slices"
+
 func vpcNetworkSpecs() []Spec {
+	return slices.Concat(
+		vpcSubnets(),
+		vpcRouting(),
+		vpcGateways(),
+		vpcNATTranslations(),
+		vpcNATAddresses(),
+		vpcConnectivity(),
+	)
+}
+
+func vpcSubnets() []Spec {
 	return []Spec{
 		{
 			Kind: "vpc", Product: "vpc", List: "DescribeVpcs", Items: "Vpcs.Vpc", ID: "VpcId", Name: "VpcName", State: "Status",
@@ -50,6 +63,11 @@ func vpcNetworkSpecs() []Spec {
 				{Name: "delete", Method: "DeleteVSwitch", Mode: "delete", TargetParam: "VSwitchId", RegionParam: "RegionId"},
 			},
 		},
+	}
+}
+
+func vpcRouting() []Spec {
+	return []Spec{
 		{
 			Kind: "route-table", Product: "vpc", List: "DescribeRouteTableList", Items: "RouterTableList.RouterTableListType",
 			ID: "RouteTableId", Name: "RouteTableName", State: "Status",
@@ -98,6 +116,11 @@ func vpcNetworkSpecs() []Spec {
 					RegionParam: "RegionId", Inputs: networkInputs("RouteTableId")},
 			},
 		},
+	}
+}
+
+func vpcGateways() []Spec {
+	return []Spec{
 		{
 			Kind: "eip", Product: "vpc", List: "DescribeEipAddresses", Items: "EipAddresses.EipAddress",
 			ID: "AllocationId", Name: "Name", State: "Status",
@@ -148,6 +171,11 @@ func vpcNetworkSpecs() []Spec {
 				{Name: "delete", Method: "DeleteNatGateway", Mode: "delete", TargetParam: "NatGatewayId", RegionParam: "RegionId"},
 			},
 		},
+	}
+}
+
+func vpcNATTranslations() []Spec {
+	return []Spec{
 		{
 			Kind: "snat-rule", Product: "vpc", List: "DescribeSnatTableEntries", Items: "SnatTableEntries.SnatTableEntry",
 			ID: "SnatEntryId", Name: "SnatEntryName", State: "Status",
@@ -196,6 +224,11 @@ func vpcNetworkSpecs() []Spec {
 					RegionParam: "RegionId", TokenParam: "ClientToken", Inputs: networkInputs("ForwardTableId")},
 			},
 		},
+	}
+}
+
+func vpcNATAddresses() []Spec {
+	return []Spec{
 		{
 			Kind: "nat-ip", Product: "vpc", List: "ListNatIps", Items: "NatIps", ID: "NatIpId",
 			Name: "NatIpName", State: "NatIpStatus",
@@ -237,6 +270,11 @@ func vpcNetworkSpecs() []Spec {
 					TokenParam: "ClientToken", Inputs: networkInputs("NatGatewayId NatIpCidr")},
 			},
 		},
+	}
+}
+
+func vpcConnectivity() []Spec {
+	return []Spec{
 		{
 			Kind: "vpc-cen-grant", Product: "vpc", List: "DescribeGrantRulesToCen", Items: "CenGrantRules.CbnGrantRule",
 			ID:   "CenOwnerId,CenInstanceId",

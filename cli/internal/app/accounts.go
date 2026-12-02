@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/gatework/cloudnet/providers/aliyun"
 	"github.com/spf13/cobra"
+
+	"github.com/gatework/cloudnet/providers/aliyun"
 )
 
 type settings struct {
@@ -105,24 +106,27 @@ func (app *application) accounts() *cobra.Command {
 		}
 		return app.output(c, rows)
 	}))
-	acc.AddCommand(cmd("check", "核对 RAM 身份与账号范围", 0, func(c *cobra.Command, _ []string) error {
-		if app.region != "" {
-			return fmt.Errorf("%w: STS checks account identity; use account list --region to filter configured regions", errUsage)
-		}
-		p, e := app.profile(app.account)
-		if e != nil {
-			return e
-		}
-		s, e := aliyun.NewSDK(p)
-		if e != nil {
-			return e
-		}
-		id, e := s.Identity(c.Context())
-		if e != nil {
-			return e
-		}
-		return app.output(c, map[string]any{"account": id, "regions": p.Regions, "certificate_regions": p.CertificateScopes()})
-	}))
+	acc.AddCommand(cmd("check", "核对 RAM 身份与账号范围", 0, app.checkAccount))
 
 	return acc
+}
+
+func (app *application) checkAccount(c *cobra.Command, _ []string) error {
+
+	if app.region != "" {
+		return fmt.Errorf("%w: STS checks account identity; use account list --region to filter configured regions", errUsage)
+	}
+	p, e := app.profile(app.account)
+	if e != nil {
+		return e
+	}
+	s, e := aliyun.NewSDK(p)
+	if e != nil {
+		return e
+	}
+	id, e := s.Identity(c.Context())
+	if e != nil {
+		return e
+	}
+	return app.output(c, map[string]any{"account": id, "regions": p.Regions, "certificate_regions": p.CertificateScopes()})
 }

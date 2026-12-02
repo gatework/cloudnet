@@ -6,18 +6,19 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	cn "github.com/gatework/cloudnet"
 	"github.com/gatework/cloudnet/providers/aliyun"
-	"github.com/spf13/cobra"
 )
 
 func (app *application) observationCommands() *cobra.Command {
 	groupCmd := group("observation", "离线复核已执行的 TLS、DNS 和指标观测")
-	open := func() error {
+	open := func(ctx context.Context) error {
 		if app.snapshot != "" {
 			return fmt.Errorf("%w: runtime observations are independent of configuration snapshots", errUsage)
 		}
-		return app.dbOpen()
+		return app.dbOpen(ctx)
 	}
 	var filter cn.ObservationFilter
 	var resource string
@@ -26,7 +27,7 @@ func (app *application) observationCommands() *cobra.Command {
 			return fmt.Errorf("%w: use kind tls, dns or metrics, limit 1..1000 and nonnegative offset", errUsage)
 		}
 		filter.Account, filter.Region = app.queryAccount(), app.region
-		if err := open(); err != nil {
+		if err := open(c.Context()); err != nil {
 			return err
 		}
 		if resource != "" {
@@ -51,7 +52,7 @@ func (app *application) observationCommands() *cobra.Command {
 	list.Flags().IntVar(&filter.Limit, "limit", 50, "最多返回的记录数，1–1000")
 	list.Flags().IntVar(&filter.Offset, "offset", 0, "跳过最新的记录数")
 	show := cmd("show ID", "查看一次实测的目标、时间和公开证据", 1, func(c *cobra.Command, args []string) error {
-		if err := open(); err != nil {
+		if err := open(c.Context()); err != nil {
 			return err
 		}
 		o, err := app.store.GetObservation(c.Context(), args[0])

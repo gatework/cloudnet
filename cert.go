@@ -18,6 +18,7 @@ import (
 	"time"
 )
 
+// ExpiryFinding records the expiry of one certificate, binding, or subscription as of the evaluation time.
 type ExpiryFinding struct {
 	Subject  string      `json:"subject"`
 	Ref      ResourceRef `json:"ref"`
@@ -111,6 +112,7 @@ func certTime(s string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// TLSProbe identifies the address, port, and SNI used for an endpoint handshake.
 type TLSProbe struct {
 	Address    string `json:"address"`
 	ServerName string `json:"server_name"`
@@ -120,6 +122,7 @@ type TLSProbe struct {
 // TLSFailure is a public diagnostic. It never contains a remote error string.
 type TLSFailure string
 
+// Failure categories stored for unsuccessful TLS probes.
 const (
 	TLSConnection  TLSFailure = "connection"
 	TLSTimeout     TLSFailure = "timeout"
@@ -171,6 +174,7 @@ func tlsFailure(err error, fallback TLSFailure) TLSFailure {
 	return fallback
 }
 
+// TLSResult contains the public evidence and failure category of one TLS probe.
 type TLSResult struct {
 	TrustBundleSHA256 string     `json:"trust_bundle_sha256,omitempty"`
 	Failure           TLSFailure `json:"failure,omitempty"`
@@ -220,6 +224,12 @@ func VerifyTLSWithCA(ctx context.Context, target TLSProbe, bundle []byte) (TLSRe
 	return result, err
 }
 
+// Validate checks the hostname, destination and TCP port before a measurement.
+func (t TLSProbe) Validate() error {
+	_, _, _, err := t.endpoint()
+	return err
+}
+
 func (t TLSProbe) endpoint() (string, string, int, error) {
 	address := strings.TrimSpace(t.Address)
 	if _, err := netip.ParseAddr(address); err != nil {
@@ -239,12 +249,6 @@ func (t TLSProbe) endpoint() (string, string, int, error) {
 		return "", "", 0, errors.New("invalid TLS port")
 	}
 	return address, sni, port, nil
-}
-
-// Validate checks the hostname, destination and TCP port before a measurement.
-func (t TLSProbe) Validate() error {
-	_, _, _, err := t.endpoint()
-	return err
 }
 
 func probeTLS(ctx context.Context, t TLSProbe, roots *x509.CertPool) (r TLSResult, err error) {

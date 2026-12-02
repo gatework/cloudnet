@@ -135,34 +135,7 @@ func casDetail(ctx context.Context, p *Provider, ref cn.ResourceRef) (map[string
 }
 func casRenewGuard(ctx context.Context, p *Provider, c cn.Change, r *cn.Resource) (bool, any, error) {
 	if c.Target.Kind == "certificate-order" && c.Action == "renew-package-order" {
-		if r == nil || r.State != "WILLEXPIRED" || !strings.EqualFold(scalar(r.Fields["SourceType"]), "cpack") {
-			return true, nil, errors.New("V1 renewal requires an expiring order from a prepaid certificate package")
-		}
-		code := scalar(r.Fields["ProductCode"])
-		if code == "" {
-			return true, nil, errors.New("order has no package specification")
-		}
-		id, e := strconv.ParseInt(c.Target.ID, 10, 64)
-		if e != nil {
-			return true, nil, e
-		}
-		status, e := p.caller.Call(ctx, "cas", r.Ref.Account, r.Ref.Region, "DescribeCertificateState", map[string]any{"OrderId": id})
-		if e != nil {
-			return true, nil, e
-		}
-		if scalar(status["Type"]) != "certificate" {
-			return true, nil, errors.New("old order has no issued certificate")
-		}
-		q, e := p.caller.Call(ctx, "cas", r.Ref.Account, r.Ref.Region, "DescribePackageState", map[string]any{"ProductCode": code})
-		if e != nil {
-			return true, nil, e
-		}
-		total, e1 := strconv.ParseInt(scalar(q["TotalCount"]), 10, 64)
-		used, e2 := strconv.ParseInt(scalar(q["UsedCount"]), 10, 64)
-		if scalar(q["ProductCode"]) != code || e1 != nil || e2 != nil || used < 0 || used >= total {
-			return true, nil, errors.New("insufficient or unconfirmed prepaid quota for the order specification")
-		}
-		return true, map[string]any{"product_code": code, "prepaid_remaining": total - used, "previous_certificate_id": status["CertId"]}, nil
+		return guardPackageRenewal(ctx, p, c, r)
 	}
 	if !casApplicationRequest(c) {
 		return false, nil, nil
@@ -203,6 +176,10 @@ func casRenewGuard(ctx context.Context, p *Provider, c cn.Change, r *cn.Resource
 			return true, nil, e
 		}
 	}
+	return casRenewalBaseline(c, b, end)
+}
+
+func casRenewalBaseline(c cn.Change, b map[string]any, end time.Time) (bool, any, error) {
 	// The review baseline captures the application identity and public settings.
 	evidence := map[string]any{"instance_id": c.Target.ID, "entitlement_end": end}
 	for _, k := range []string{"Status", "CertificateId", "Domain", "CertificateName", "ValidationMethod", "KeyAlgorithm", "GenerateCsrMethod", "CertificateStatus", "OrderProgress"} {
@@ -230,28 +207,41 @@ func casRenewGuard(ctx context.Context, p *Provider, c cn.Change, r *cn.Resource
 	}
 	return true, evidence, nil
 }
+
+func guardPackageRenewal(ctx context.Context, p *Provider, c cn.Change, r *cn.Resource) (bool, any, error) {
+	if r == nil || r.State != "WILLEXPIRED" || !strings.EqualFold(scalar(r.Fields["SourceType"]), "cpack") {
+		return true, nil, errors.New("V1 renewal requires an expiring order from a prepaid certificate package")
+	}
+	code := scalar(r.Fields["ProductCode"])
+	if code == "" {
+		return true, nil, errors.New("order has no package specification")
+	}
+	id, e := strconv.ParseInt(c.Target.ID, 10, 64)
+	if e != nil {
+		return true, nil, e
+	}
+	status, e := p.caller.Call(ctx, "cas", r.Ref.Account, r.Ref.Region, "DescribeCertificateState", map[string]any{"OrderId": id})
+	if e != nil {
+		return true, nil, e
+	}
+	if scalar(status["Type"]) != "certificate" {
+		return true, nil, errors.New("old order has no issued certificate")
+	}
+	q, e := p.caller.Call(ctx, "cas", r.Ref.Account, r.Ref.Region, "DescribePackageState", map[string]any{"ProductCode": code})
+	if e != nil {
+		return true, nil, e
+	}
+	total, e1 := strconv.ParseInt(scalar(q["TotalCount"]), 10, 64)
+	used, e2 := strconv.ParseInt(scalar(q["UsedCount"]), 10, 64)
+	if scalar(q["ProductCode"]) != code || e1 != nil || e2 != nil || used < 0 || used >= total {
+		return true, nil, errors.New("insufficient or unconfirmed prepaid quota for the order specification")
+	}
+	return true, map[string]any{"product_code": code, "prepaid_remaining": total - used, "previous_certificate_id": status["CertId"]}, nil
+}
+
 func casRenewObserved(ctx context.Context, p *Provider, c cn.Change, result cn.CloudResult, r *cn.Resource) (bool, bool, error) {
 	if c.Target.Kind == "certificate-order" && c.Action == "renew-package-order" {
-		if result.RequestID == "" || result.ResourceID == "" || result.ResourceID == c.Target.ID {
-			return true, false, nil
-		}
-		fresh := c.Target
-		fresh.ID = result.ResourceID
-		row, e := p.lookup(ctx, fresh)
-		if e != nil || row == nil {
-			return true, false, e
-		}
-		if !strings.EqualFold(scalar(row.Fields["SourceType"]), "cpack") {
-			return true, false, nil
-		}
-		if r != nil && scalar(r.Fields["ProductCode"]) != "" && scalar(row.Fields["ProductCode"]) != scalar(r.Fields["ProductCode"]) {
-			return true, false, nil
-		}
-		switch row.State {
-		case "PAYED", "CHECKING", "ISSUED", "WILLEXPIRED":
-			return true, true, nil
-		}
-		return true, false, nil
+		return observePackageRenewal(ctx, p, c, r, result)
 	}
 	if !casApplicationRequest(c) {
 		return false, false, nil
@@ -264,32 +254,7 @@ func casRenewObserved(ctx context.Context, p *Provider, c cn.Change, result cn.C
 		return true, false, e
 	}
 	if c.Action == "prepare-application" {
-		for k, v := range c.Parameters {
-			switch k {
-			case "Csr":
-				raw, e := materialRef(c.Parameters, "Csr")
-				if e != nil {
-					return true, false, e
-				}
-				want, e := publicCSRHash(raw)
-				if e != nil {
-					return true, false, e
-				}
-				got, e := publicCSRHash(scalar(b["Csr"]))
-				if e != nil || got != want {
-					return true, false, nil
-				}
-			case "ContactIdList":
-				if !sameNetworkSet(v, b[k]) {
-					return true, false, nil
-				}
-			default:
-				if !equivalent(v, b[k]) {
-					return true, false, nil
-				}
-			}
-		}
-		return true, len(c.Parameters) > 0, nil
+		return observeApplicationPreparation(c, b)
 	}
 	// A submitted request may need operator-assisted DCV. Keep the application
 	// unverified until a new issuance can be tied to this instance and request.
@@ -297,7 +262,7 @@ func casRenewObserved(ctx context.Context, p *Provider, c cn.Change, result cn.C
 		return true, false, nil
 	}
 	id := scalar(b["CertificateId"])
-	if n, e := strconv.ParseInt(id, 10, 64); e != nil || n < 1 {
+	if !positiveCertificateID(id) {
 		return true, false, nil
 	}
 	fresh := false
@@ -326,9 +291,67 @@ func casRenewObserved(ctx context.Context, p *Provider, c cn.Change, result cn.C
 	}
 	ref := c.Target
 	ref.Kind, ref.ID = "certificate", id
-	newCert, e := p.lookup(ctx, ref)
-	if e != nil || newCert == nil {
+	newCert, found, e := p.lookup(ctx, ref)
+	if e != nil || !found {
 		return true, false, e
 	}
 	return true, scalar(newCert.Fields["InstanceId"]) == c.Target.ID, nil
+}
+
+func observePackageRenewal(ctx context.Context, p *Provider, c cn.Change, r *cn.Resource, result cn.CloudResult) (bool, bool, error) {
+	if result.RequestID == "" || result.ResourceID == "" || result.ResourceID == c.Target.ID {
+		return true, false, nil
+	}
+	fresh := c.Target
+	fresh.ID = result.ResourceID
+	row, found, e := p.lookup(ctx, fresh)
+	if e != nil || !found {
+		return true, false, e
+	}
+	if !strings.EqualFold(scalar(row.Fields["SourceType"]), "cpack") {
+		return true, false, nil
+	}
+	if r != nil && scalar(r.Fields["ProductCode"]) != "" && scalar(row.Fields["ProductCode"]) != scalar(r.Fields["ProductCode"]) {
+		return true, false, nil
+	}
+	switch row.State {
+	case "PAID", "CHECKING", "ISSUED", "WILLEXPIRED":
+		return true, true, nil
+	}
+	return true, false, nil
+}
+
+func observeApplicationPreparation(c cn.Change, b map[string]any) (bool, bool, error) {
+	for k, v := range c.Parameters {
+		switch k {
+		case "Csr":
+			raw, e := materialRef(c.Parameters, "Csr")
+			if e != nil {
+				return true, false, e
+			}
+			want, e := publicCSRHash(raw)
+			if e != nil {
+				return true, false, e
+			}
+			// An absent or incomplete cloud CSR has no fingerprint.
+			got, _ := publicCSRHash(scalar(b["Csr"]))
+			if got != want {
+				return true, false, nil
+			}
+		case "ContactIdList":
+			if !sameNetworkSet(v, b[k]) {
+				return true, false, nil
+			}
+		default:
+			if !equivalent(v, b[k]) {
+				return true, false, nil
+			}
+		}
+	}
+	return true, len(c.Parameters) > 0, nil
+}
+
+func positiveCertificateID(id string) bool {
+	n, err := strconv.ParseInt(id, 10, 64)
+	return err == nil && n > 0
 }

@@ -9,8 +9,9 @@ import (
 	"strings"
 	"time"
 
-	cn "github.com/gatework/cloudnet"
 	"github.com/spf13/cobra"
+
+	cn "github.com/gatework/cloudnet"
 )
 
 func window(s string) (time.Duration, error) {
@@ -59,6 +60,12 @@ func (app *application) diagnosticEvidence(at time.Time, scopes []cn.Coverage) {
 }
 
 func (app *application) addQueries(root *cobra.Command) {
+	cert := group("cert", "证书到期与端点核验")
+	cert.AddCommand(app.expiringCmd(), app.verifyTLSCmd())
+	root.AddCommand(app.impactCmd(), app.pathCmd(), app.checkCmd(), cert, app.edgeCmd(), app.observationCommands())
+}
+
+func (app *application) impactCmd() *cobra.Command {
 	var resource string
 	imp := cmd("impact", "反查依赖及受影响业务", 0, func(c *cobra.Command, _ []string) error {
 		ref, e := parseRef(resource)
@@ -92,6 +99,11 @@ func (app *application) addQueries(root *cobra.Command) {
 		return nil
 	})
 	imp.Flags().StringVar(&resource, "resource", "", "ACCOUNT/REGION/KIND/ID")
+
+	return imp
+}
+
+func (app *application) pathCmd() *cobra.Command {
 	var flow cn.Flow
 	path := cmd("path", "解释 VPC 去回程及证据缺口", 0, func(c *cobra.Command, _ []string) error {
 		if app.region == "global" {
@@ -104,24 +116,8 @@ func (app *application) addQueries(root *cobra.Command) {
 		if e != nil {
 			return e
 		}
-		flow.Account = app.queryAccount()
-		flow.Region = app.region
-		if flow.Region == "" || flow.Account == "" {
-			var refs []cn.ResourceRef
-			for _, r := range s.Resources {
-				ref := r.Ref
-				if ref.Kind == "vpc" && ref.ID == flow.VPC && (flow.Account == "" || flow.Account == ref.Account) && (flow.Region == "" || flow.Region == ref.Region) {
-					refs = append(refs, ref)
-				}
-			}
-			if len(refs) == 0 {
-				return fmt.Errorf("%w: no matching source VPC in this snapshot", cn.ErrUnverified)
-			}
-			if len(refs) != 1 {
-				return fmt.Errorf("%w: select one VPC using --account and --region", errUsage)
-			}
-			flow.Account = refs[0].Account
-			flow.Region = refs[0].Region
+		if e := app.resolveSourceVPC(&flow, s); e != nil {
+			return e
 		}
 		r, e := cn.Trace(s, flow)
 		if e != nil {
@@ -143,12 +139,17 @@ func (app *application) addQueries(root *cobra.Command) {
 	path.Flags().StringVar(&flow.Destination, "to", "", "目的 IP")
 	path.Flags().StringVar(&flow.Protocol, "protocol", "tcp", "传输协议")
 	path.Flags().IntVar(&flow.Port, "port", 0, "目的端口")
+
+	return path
+}
+
+func (app *application) checkCmd() *cobra.Command {
 	var since string
 	check := cmd("check", "基于固定证据执行巡检及逐项销项", 0, func(c *cobra.Command, _ []string) error {
 		var baseline cn.Snapshot
 		var e error
 		if since != "" {
-			if e = app.dbOpen(); e != nil {
+			if e = app.dbOpen(c.Context()); e != nil {
 				return e
 			}
 			baseline, e = app.store.Snapshot(c.Context(), since)
@@ -163,34 +164,12 @@ func (app *application) addQueries(root *cobra.Command) {
 		scope := app.ledgerScope()
 		scopes := diagnosticCoverage(s, scope, false)
 		app.diagnosticEvidence(s.At, scopes)
-		excluded := func(ref cn.ResourceRef) bool { return !scope(ref) }
 		if since != "" {
-			result, e := cn.CompareChecks(baseline, s)
-			if e != nil {
-				return fmt.Errorf("%w: %w", errUsage, e)
-			}
-			result = slices.DeleteFunc(result, func(x cn.FindingChange) bool {
-				if x.After != nil {
-					return excluded(x.After.Ref)
-				}
-				return excluded(x.Before.Ref)
-			})
-			if e = app.output(c, map[string]any{"since": baseline.ID, "snapshot": s.ID, "findings": result}); e != nil {
-				return e
-			}
-			if slices.ContainsFunc(result, func(x cn.FindingChange) bool { return x.Status == "still_open" || x.Status == "new" }) {
-				return errFinding
-			}
-			if len(scopes) == 0 || len(diagnosticCoverage(baseline, scope, false)) == 0 {
-				return fmt.Errorf("%w: selected scope lacks coverage in one or both snapshots", cn.ErrUnverified)
-			}
-			if slices.ContainsFunc(result, func(x cn.FindingChange) bool { return x.Status == "unverified" }) {
-				return errPartial
-			}
-			return nil
+			return app.reportComparison(c, baseline, s, scopes, scope)
 		}
+
 		f := cn.Check(s)
-		f = slices.DeleteFunc(f, func(x cn.Finding) bool { return excluded(x.Ref) })
+		f = slices.DeleteFunc(f, func(x cn.Finding) bool { return !scope(x.Ref) })
 		if e = app.output(c, f); e != nil {
 			return e
 		}
@@ -206,7 +185,11 @@ func (app *application) addQueries(root *cobra.Command) {
 		return nil
 	})
 	check.Flags().StringVar(&since, "since", "", "对照固定的历史快照 ID，区分新增、仍未解决、已解决、证据不足")
-	cert := group("cert", "证书到期与端点核验")
+
+	return check
+}
+
+func (app *application) expiringCmd() *cobra.Command {
 	var within string
 	var include bool
 	exp := cmd("expiring", "查询到期证书及其使用端点", 0, func(c *cobra.Command, _ []string) error {
@@ -226,20 +209,7 @@ func (app *application) addQueries(root *cobra.Command) {
 		scope := app.ledgerScope()
 		scopes := diagnosticCoverage(s, scope, true)
 		app.diagnosticEvidence(at, scopes)
-		coverage := func() error {
-			if len(scopes) == 0 {
-				return fmt.Errorf("%w: no certificate inventory coverage in selected scope", cn.ErrUnverified)
-			}
-			for _, cov := range scopes {
-				if cov.Status != "complete" {
-					return fmt.Errorf("%w: %s/%s/%s coverage is %s", cn.ErrUnverified, cov.Account, cov.Region, cov.Kind, cov.Status)
-				}
-			}
-			if slices.ContainsFunc(r, func(f cn.ExpiryFinding) bool { return f.State == "unknown" }) {
-				return fmt.Errorf("%w: one or more expiry dates are unavailable", cn.ErrUnverified)
-			}
-			return nil
-		}
+
 		r = slices.DeleteFunc(r, func(f cn.ExpiryFinding) bool {
 			return !scope(f.Ref)
 		})
@@ -247,40 +217,20 @@ func (app *application) addQueries(root *cobra.Command) {
 			if e = app.output(c, r); e != nil {
 				return e
 			}
-			return coverage()
+			return certificateCoverage(scopes, r)
 		}
-		type bindingReport struct {
-			cn.ExpiryFinding
-			Endpoints []cn.ImpactItem `json:"endpoints"`
-			Owners    []cn.Assignment `json:"owners,omitempty"`
-		}
-		owners := map[cn.ResourceRef]cn.Assignment{}
-		for _, row := range rows {
-			if row.Assignment != nil {
-				owners[row.Resource.Ref] = *row.Assignment
-			}
-		}
-		out := make([]bindingReport, 0, len(r))
-		for _, f := range r {
-			x := bindingReport{ExpiryFinding: f, Endpoints: cn.Impact(s, f.Ref)}
-			if a, ok := owners[f.Ref]; ok {
-				x.Owners = append(x.Owners, a)
-			}
-			for _, ep := range x.Endpoints {
-				if a, ok := owners[ep.Ref]; ok {
-					x.Owners = append(x.Owners, a)
-				}
-			}
-			out = append(out, x)
-		}
-		if e = app.output(c, out); e != nil {
+		if e = app.output(c, expiryBindings(s, rows, r)); e != nil {
 			return e
 		}
-		return coverage()
+		return certificateCoverage(scopes, r)
 	})
 	exp.Flags().StringVar(&within, "within", "30d", "到期窗口，例 30d")
 	exp.Flags().BoolVar(&include, "include-bindings", true, "包含已知端点")
-	cert.AddCommand(exp)
+
+	return exp
+}
+
+func (app *application) verifyTLSCmd() *cobra.Command {
 	var expectedFingerprint, caFile string
 	var probe cn.TLSProbe
 	tls := cmd("verify", "使用给定 SNI 核验实际 TLS 端点", 0, func(c *cobra.Command, _ []string) error {
@@ -306,7 +256,7 @@ func (app *application) addQueries(root *cobra.Command) {
 				return err
 			}
 		}
-		if e = app.dbOpen(); e != nil {
+		if e = app.dbOpen(c.Context()); e != nil {
 			return e
 		}
 		var r cn.TLSResult
@@ -325,7 +275,11 @@ func (app *application) addQueries(root *cobra.Command) {
 	tls.Flags().StringVar(&probe.Address, "address", "", "TLS 目标主机")
 	tls.Flags().StringVar(&probe.ServerName, "sni", "", "证书域名")
 	tls.Flags().IntVar(&probe.Port, "port", 443, "TLS 端口")
-	cert.AddCommand(tls)
+
+	return tls
+}
+
+func (app *application) edgeCmd() *cobra.Command {
 	edge := group("edge", "边缘入口和回源分析")
 	var domain, reqPath string
 	trace := cmd("trace", "查看边缘、回源及证书关系", 0, func(c *cobra.Command, _ []string) error {
@@ -366,5 +320,101 @@ func (app *application) addQueries(root *cobra.Command) {
 	trace.Flags().StringVar(&reqPath, "path", "/", "HTTP 请求路径")
 	edge.AddCommand(trace)
 	app.addEdgeRead(edge)
-	root.AddCommand(imp, path, check, cert, edge, app.observationCommands())
+
+	return edge
+}
+
+type bindingReport struct {
+	cn.ExpiryFinding
+	Endpoints []cn.ImpactItem `json:"endpoints"`
+	Owners    []cn.Assignment `json:"owners,omitempty"`
+}
+
+func expiryBindings(s cn.Snapshot, rows []cn.LedgerRow, r []cn.ExpiryFinding) []bindingReport {
+	owners := map[cn.ResourceRef]cn.Assignment{}
+	for _, row := range rows {
+		if row.Assignment != nil {
+			owners[row.Resource.Ref] = *row.Assignment
+		}
+	}
+	out := make([]bindingReport, 0, len(r))
+	for _, f := range r {
+		x := bindingReport{ExpiryFinding: f, Endpoints: cn.Impact(s, f.Ref)}
+		if a, ok := owners[f.Ref]; ok {
+			x.Owners = append(x.Owners, a)
+		}
+		for _, ep := range x.Endpoints {
+			if a, ok := owners[ep.Ref]; ok {
+				x.Owners = append(x.Owners, a)
+			}
+		}
+		out = append(out, x)
+	}
+
+	return out
+}
+
+func certificateCoverage(scopes []cn.Coverage, r []cn.ExpiryFinding) error {
+	if len(scopes) == 0 {
+		return fmt.Errorf("%w: no certificate inventory coverage in selected scope", cn.ErrUnverified)
+	}
+	for _, cov := range scopes {
+		if cov.Status != "complete" {
+			return fmt.Errorf("%w: %s/%s/%s coverage is %s", cn.ErrUnverified, cov.Account, cov.Region, cov.Kind, cov.Status)
+		}
+	}
+	if slices.ContainsFunc(r, func(f cn.ExpiryFinding) bool { return f.State == "unknown" }) {
+		return fmt.Errorf("%w: one or more expiry dates are unavailable", cn.ErrUnverified)
+	}
+	return nil
+}
+func (app *application) reportComparison(c *cobra.Command, baseline, s cn.Snapshot, scopes []cn.Coverage, scope func(cn.ResourceRef) bool) error {
+	excluded := func(ref cn.ResourceRef) bool { return !scope(ref) }
+	result, e := cn.CompareChecks(baseline, s)
+	if e != nil {
+		return fmt.Errorf("%w: %w", errUsage, e)
+	}
+	result = slices.DeleteFunc(result, func(x cn.FindingChange) bool {
+		if x.After != nil {
+			return excluded(x.After.Ref)
+		}
+		return excluded(x.Before.Ref)
+	})
+	if e = app.output(c, map[string]any{"since": baseline.ID, "snapshot": s.ID, "findings": result}); e != nil {
+		return e
+	}
+	if slices.ContainsFunc(result, func(x cn.FindingChange) bool { return x.Status == "still_open" || x.Status == "new" }) {
+		return errFinding
+	}
+	if len(scopes) == 0 || len(diagnosticCoverage(baseline, scope, false)) == 0 {
+		return fmt.Errorf("%w: selected scope lacks coverage in one or both snapshots", cn.ErrUnverified)
+	}
+	if slices.ContainsFunc(result, func(x cn.FindingChange) bool { return x.Status == "unverified" }) {
+		return errPartial
+	}
+	return nil
+
+}
+
+func (app *application) resolveSourceVPC(flow *cn.Flow, s cn.Snapshot) error {
+	flow.Account = app.queryAccount()
+	flow.Region = app.region
+	if flow.Region == "" || flow.Account == "" {
+		var refs []cn.ResourceRef
+		for _, r := range s.Resources {
+			ref := r.Ref
+			if ref.Kind == "vpc" && ref.ID == flow.VPC && (flow.Account == "" || flow.Account == ref.Account) && (flow.Region == "" || flow.Region == ref.Region) {
+				refs = append(refs, ref)
+			}
+		}
+		if len(refs) == 0 {
+			return fmt.Errorf("%w: no matching source VPC in this snapshot", cn.ErrUnverified)
+		}
+		if len(refs) != 1 {
+			return fmt.Errorf("%w: select one VPC using --account and --region", errUsage)
+		}
+		flow.Account = refs[0].Account
+		flow.Region = refs[0].Region
+	}
+	return nil
 }

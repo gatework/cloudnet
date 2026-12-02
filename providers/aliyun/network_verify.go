@@ -216,8 +216,8 @@ func networkNATCreated(ctx context.Context, p *Provider, c cn.Change, r *cn.Reso
 	if cidr, zone := c.Parameters["VswitchCidr"], c.Parameters["FwVswitchZoneId"]; cidr != nil || zone != nil {
 		ref := r.Ref
 		ref.Kind, ref.ID = "vswitch", id
-		sw, err := p.lookup(ctx, ref)
-		if err != nil || sw == nil {
+		sw, found, err := p.lookup(ctx, ref)
+		if err != nil || !found {
 			return false, err
 		}
 		if !equivalent(sw.Fields["vpc_id"], r.Fields["vpc_id"]) {
@@ -308,7 +308,7 @@ func validateTransitFirewallCreate(_ cn.ResourceRef, m map[string]any) error {
 	default:
 		return errors.New("VPC transit firewall requires managed, semi-managed or manual RouteMode")
 	}
-	for _, field := range strings.Fields(fields) {
+	for field := range strings.FieldsSeq(fields) {
 		if scalar(m[field]) == "" {
 			return fmt.Errorf("VPC transit firewall requires %s", field)
 		}
@@ -391,44 +391,7 @@ func networkTaskValidation(kind, action string) func(cn.ResourceRef, map[string]
 	default:
 		return nil
 	}
-	return func(_ cn.ResourceRef, m map[string]any) error {
-		for _, key := range strings.Fields(required) {
-			if scalar(m[key]) == "" {
-				return fmt.Errorf("%s/%s requires %s", kind, action, key)
-			}
-		}
-		switch kind {
-		case "vpc":
-			if scalar(m["InstanceType"]) != "VPC" {
-				return errors.New("VPC authorization requires InstanceType VPC")
-			}
-		case "basic-cen-firewall":
-			if w := scalar(m["FirewallSwitch"]); w != "open" && w != "close" {
-				return errors.New("FirewallSwitch requires open or close")
-			}
-		case "nat-firewall-rule":
-			if scalar(m["Direction"]) != "out" {
-				return errors.New("NAT firewall policies support outbound direction only")
-			}
-		case "tr-vpc-attachment":
-			if action == "create" {
-				if _, ok := m["ZoneMappings"]; !ok {
-					return errors.New("attachment creation requires ZoneMappings")
-				}
-			}
-			if action == "change-zones" && m["AddZoneMappings"] == nil && m["RemoveZoneMappings"] == nil {
-				return errors.New("an attachment zone change needs additions or removals")
-			}
-			for _, k := range []string{"ZoneMappings", "AddZoneMappings", "RemoveZoneMappings"} {
-				if v, ok := m[k]; ok {
-					if zones, ok := networkRows(v, "ZoneId", "VSwitchId"); !ok || len(zones) == 0 {
-						return fmt.Errorf("%s requires unique zone and vSwitch pairs", k)
-					}
-				}
-			}
-		}
-		return nil
-	}
+	return func(_ cn.ResourceRef, m map[string]any) error { return validateNetworkTask(kind, action, required, m) }
 }
 
 // The proxy's saved route selection can precede actual redirection. Read the
@@ -464,4 +427,43 @@ func networkDiversionObserved(ctx context.Context, p *Provider, c cn.Change, r *
 		}
 	}
 	return networkSetObserved(routes, converged, true, false, natRouteFields...), nil
+}
+
+func validateNetworkTask(kind, action, required string, m map[string]any) error {
+	for key := range strings.FieldsSeq(required) {
+		if scalar(m[key]) == "" {
+			return fmt.Errorf("%s/%s requires %s", kind, action, key)
+		}
+	}
+	switch kind {
+	case "vpc":
+		if scalar(m["InstanceType"]) != "VPC" {
+			return errors.New("VPC authorization requires InstanceType VPC")
+		}
+	case "basic-cen-firewall":
+		if w := scalar(m["FirewallSwitch"]); w != "open" && w != "close" {
+			return errors.New("FirewallSwitch requires open or close")
+		}
+	case "nat-firewall-rule":
+		if scalar(m["Direction"]) != "out" {
+			return errors.New("NAT firewall policies support outbound direction only")
+		}
+	case "tr-vpc-attachment":
+		if action == "create" {
+			if _, ok := m["ZoneMappings"]; !ok {
+				return errors.New("attachment creation requires ZoneMappings")
+			}
+		}
+		if action == "change-zones" && m["AddZoneMappings"] == nil && m["RemoveZoneMappings"] == nil {
+			return errors.New("an attachment zone change needs additions or removals")
+		}
+		for _, k := range []string{"ZoneMappings", "AddZoneMappings", "RemoveZoneMappings"} {
+			if v, ok := m[k]; ok {
+				if zones, ok := networkRows(v, "ZoneId", "VSwitchId"); !ok || len(zones) == 0 {
+					return fmt.Errorf("%s requires unique zone and vSwitch pairs", k)
+				}
+			}
+		}
+	}
+	return nil
 }

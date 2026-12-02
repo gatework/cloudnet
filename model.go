@@ -1,4 +1,3 @@
-// Package cloudnet models cloud network resources, evidence and changes.
 package cloudnet
 
 import (
@@ -22,6 +21,7 @@ type ResourceRef struct {
 	ID       string `json:"id"`
 }
 
+// Key returns an unambiguous encoding of the provider identity for indexing.
 func (r ResourceRef) Key() string {
 	parts := []string{r.Provider, r.Account, r.Region, r.Kind, r.ID}
 	if r.Partition != "" || r.Project != "" || r.Zone != "" {
@@ -31,18 +31,23 @@ func (r ResourceRef) Key() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
+// Resource holds the public fields observed for one scoped native resource.
 type Resource struct {
 	Ref    ResourceRef    `json:"ref"`
 	Name   string         `json:"name,omitempty"`
 	State  string         `json:"state,omitempty"`
 	Fields map[string]any `json:"fields,omitempty"`
 }
+
+// Relation links two scoped resource identities with a directional relationship.
 type Relation struct {
 	Source string      `json:"source,omitempty"`
 	From   ResourceRef `json:"from"`
 	To     ResourceRef `json:"to"`
 	Kind   string      `json:"kind"`
 }
+
+// Coverage records the outcome of inventory collection within one resource scope.
 type Coverage struct {
 	Partition string `json:"partition,omitempty"`
 	Project   string `json:"project,omitempty"`
@@ -55,6 +60,8 @@ type Coverage struct {
 	Status   string `json:"status"`
 	Detail   string `json:"detail,omitempty"`
 }
+
+// Snapshot contains the resources, relationships, and collection coverage of one batch.
 type Snapshot struct {
 	ID        string     `json:"id"`
 	At        time.Time  `json:"at"`

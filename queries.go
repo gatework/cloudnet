@@ -10,6 +10,7 @@ import (
 	"time"
 )
 
+// ImpactItem identifies a resource reached by following reverse dependencies.
 type ImpactItem struct {
 	Ref   ResourceRef `json:"ref"`
 	Depth int         `json:"depth"`
@@ -47,6 +48,7 @@ func Impact(s Snapshot, ref ResourceRef) []ImpactItem {
 	return result
 }
 
+// Finding describes an inspection result and the scope of its supporting evidence.
 type Finding struct {
 	ID       string       `json:"id"`
 	Code     string       `json:"code"`
@@ -93,6 +95,7 @@ func indexSnapshot(s Snapshot) analysisRows {
 	}
 	return g
 }
+
 func (g analysisRows) status(ref ResourceRef) string {
 	if s := g.coverage[ref.scope()]; s != "" {
 		return s
@@ -104,42 +107,15 @@ func (g analysisRows) status(ref ResourceRef) string {
 // Finding IDs depend on the rule and scoped evidence identities, not on batch time.
 func Check(s Snapshot) []Finding {
 	g := indexSnapshot(s)
-	findings := map[string]Finding{}
-	add := func(code, severity, detail string, ref ResourceRef, coverage, evidence string) string {
-		id := digestBytes([]byte(code + "\x00" + ref.Key() + "\x00" + evidence))
-		findings[id] = Finding{ID: id, Code: code, Severity: severity, Detail: detail, Ref: ref, Coverage: coverage}
-		return id
-	}
+	findings := findingSet{}
+
 	for _, c := range s.Coverage {
 		if c.Status != "complete" {
-			add("collection_incomplete", "unknown", c.Detail, c.resourceScope(), c.Status, "")
+			findings.add("collection_incomplete", "unknown", c.Detail, c.resourceScope(), c.Status, "")
 		}
 	}
 	for _, r := range s.Resources {
-		c := g.status(r.Ref)
-		switch r.Ref.Kind {
-		case "clb-member-health", "alb-listener-health", "nlb-listener-health":
-			status, detail := healthObservation(r)
-			if status != "healthy" {
-				severity := "high"
-				if status != "unhealthy" {
-					severity = "unknown"
-				}
-				add("load_balancer_backend_health", severity, detail, r.Ref, c, "")
-			}
-		case "vswitch":
-			if n, err := strconv.ParseInt(fieldString(r.Fields["available_ip_address_count"]), 10, 64); err == nil && n == 0 {
-				add("subnet_addresses_exhausted", "high", "vSwitch reports zero available IPv4 addresses", r.Ref, c, "")
-			}
-		case "tr-route-entry":
-			if strings.EqualFold(fieldString(r.Fields["next_hop_type"]), "BlackHole") && strings.EqualFold(r.State, "Active") {
-				add("active_blackhole_route", "review", "an active transit route drops matching traffic", r.Ref, c, "")
-			}
-		case "eip":
-			if strings.EqualFold(r.State, "available") && fieldString(r.Fields["instance_id"]) == "" {
-				add("unbound_public_address", "review", "public address is available and has no observed binding", r.Ref, c, "")
-			}
-		}
+		findings.checkResource(r, g.status(r.Ref))
 	}
 	// Use the batch's own clock so a historical inspection is reproducible.
 	for _, f := range CertificateExpiry(s, s.At, 30*24*time.Hour) {
@@ -153,11 +129,11 @@ func Check(s Snapshot) []Finding {
 				severity = "high"
 			}
 		}
-		add(f.Subject+"_expiry", severity, detail, f.Ref, f.Coverage, "")
+		findings.add(f.Subject+"_expiry", severity, detail, f.Ref, f.Coverage, "")
 	}
 	for _, r := range s.Relations {
 		if _, ok := g.resources[r.To]; !ok && g.status(r.To) == "complete" {
-			id := add("reference_target_missing", "warning", fmt.Sprintf("%s refers to absent %s %s", r.Kind, r.To.Kind, r.To.ID), r.From, "complete", r.Kind+"\x00"+r.To.Key())
+			id := findings.add("reference_target_missing", "warning", fmt.Sprintf("%s refers to absent %s %s", r.Kind, r.To.Kind, r.To.ID), r.From, "complete", r.Kind+"\x00"+r.To.Key())
 			f := findings[id]
 			to := r.To
 			f.Related = &to
@@ -170,4 +146,39 @@ func Check(s Snapshot) []Finding {
 	}
 	slices.SortFunc(out, func(a, b Finding) int { return strings.Compare(a.ID, b.ID) })
 	return out
+}
+
+type findingSet map[string]Finding
+
+func (findings findingSet) add(code, severity, detail string, ref ResourceRef, coverage, evidence string) string {
+	id := digestBytes([]byte(code + "\x00" + ref.Key() + "\x00" + evidence))
+	findings[id] = Finding{ID: id, Code: code, Severity: severity, Detail: detail, Ref: ref, Coverage: coverage}
+	return id
+}
+
+func (findings findingSet) checkResource(r Resource, c string) {
+
+	switch r.Ref.Kind {
+	case "clb-member-health", "alb-listener-health", "nlb-listener-health":
+		status, detail := healthObservation(r)
+		if status != "healthy" {
+			severity := "high"
+			if status != "unhealthy" {
+				severity = "unknown"
+			}
+			findings.add("load_balancer_backend_health", severity, detail, r.Ref, c, "")
+		}
+	case "vswitch":
+		if n, err := strconv.ParseInt(fieldString(r.Fields["available_ip_address_count"]), 10, 64); err == nil && n == 0 {
+			findings.add("subnet_addresses_exhausted", "high", "vSwitch reports zero available IPv4 addresses", r.Ref, c, "")
+		}
+	case "tr-route-entry":
+		if strings.EqualFold(fieldString(r.Fields["next_hop_type"]), "BlackHole") && strings.EqualFold(r.State, "Active") {
+			findings.add("active_blackhole_route", "review", "an active transit route drops matching traffic", r.Ref, c, "")
+		}
+	case "eip":
+		if strings.EqualFold(r.State, "available") && fieldString(r.Fields["instance_id"]) == "" {
+			findings.add("unbound_public_address", "review", "public address is available and has no observed binding", r.Ref, c, "")
+		}
+	}
 }

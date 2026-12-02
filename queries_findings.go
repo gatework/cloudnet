@@ -54,6 +54,7 @@ func healthObservation(r Resource) (string, string) {
 	return "healthy", "all observed groups enabled health checks and report no non-normal backends"
 }
 
+// FindingChange tracks one inspection finding between two inventory snapshots.
 type FindingChange struct {
 	ID     string   `json:"id"`
 	Status string   `json:"status"`
@@ -116,6 +117,10 @@ func recovery(g analysisRows, f Finding, at time.Time) (bool, string) {
 		}
 		return true, "subject is absent from its complete inventory"
 	}
+	return observedRecovery(g, f, r, at)
+}
+
+func observedRecovery(g analysisRows, f Finding, r Resource, at time.Time) (bool, string) {
 	switch f.Code {
 	case "reference_target_missing":
 		if f.Related != nil {

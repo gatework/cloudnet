@@ -17,6 +17,7 @@ type EdgeObservationIndex struct {
 	Targets []EdgeObservationTarget `json:"targets"`
 }
 
+// EdgeObservationTarget identifies a runtime measurement that may corroborate an edge trace.
 type EdgeObservationTarget struct {
 	Role    string               `json:"role"`
 	Entry   *ResourceRef         `json:"entry,omitempty"`
@@ -26,6 +27,7 @@ type EdgeObservationTarget struct {
 	Probes  []EdgeProbeReference `json:"probes"`
 }
 
+// EdgeProbeReference identifies a stored observation relevant to an edge or origin endpoint.
 type EdgeProbeReference struct {
 	ID            string     `json:"id"`
 	Kind          string     `json:"kind"`

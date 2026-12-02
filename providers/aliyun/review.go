@@ -28,7 +28,7 @@ func (c reviewCaller) Call(ctx context.Context, product, account, region, method
 }
 func (c reviewCaller) Validate(product, method string, v map[string]any) error {
 	if vld, ok := c.Caller.(interface {
-		Validate(string, string, map[string]any) error
+		Validate(product, method string, params map[string]any) error
 	}); ok {
 		return vld.Validate(product, method, v)
 	}
@@ -54,6 +54,8 @@ func (r *readRecorder) track(source *Provider) *Provider {
 	}
 	return &p
 }
+
+// Review records the product reads used to establish a change’s preconditions.
 func (p *Provider) Review(ctx context.Context, c cn.Change) (string, cn.ChangeReview, error) {
 	log := &readRecorder{calls: map[[4]string]struct{}{}}
 	digest, review, e := log.track(p).review(ctx, c)

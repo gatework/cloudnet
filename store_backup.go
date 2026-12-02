@@ -56,14 +56,14 @@ func copyState(ctx context.Context, src *sql.DB, dest string) error {
 	if _, err := src.ExecContext(ctx, "VACUUM INTO ?", tmp); err != nil {
 		return err
 	}
-	copy, err := Open(tmp)
+	replica, err := openStore(ctx, tmp)
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(copy.locks)
-	_, stampErr := copy.db.ExecContext(ctx, `INSERT OR IGNORE INTO restored_plans SELECT id FROM plans;
+	defer os.RemoveAll(replica.locks)
+	_, stampErr := replica.db.ExecContext(ctx, `INSERT OR IGNORE INTO restored_plans SELECT id FROM plans;
 INSERT OR IGNORE INTO restored_workflows SELECT id FROM workflows`)
-	if err := errors.Join(stampErr, copy.Close()); err != nil {
+	if err := errors.Join(stampErr, replica.Close()); err != nil {
 		return err
 	}
 	if err := os.Link(tmp, dest); err != nil {

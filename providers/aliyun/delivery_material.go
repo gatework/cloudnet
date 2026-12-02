@@ -130,6 +130,10 @@ func validateImport(c cn.Change) error {
 	default:
 		return nil
 	}
+	return validatePEMImport(c, pub, key, ca)
+}
+
+func validatePEMImport(c cn.Change, pub string, key string, ca bool) error {
 	crt, e := materialRef(c.Parameters, pub)
 	if e != nil {
 		return e
@@ -167,6 +171,7 @@ func validateImport(c cn.Change) error {
 	}
 	return nil
 }
+
 func signedCSR(params map[string]any) (*x509.CertificateRequest, error) {
 	csr, err := materialRef(params, "Csr")
 	if err != nil {

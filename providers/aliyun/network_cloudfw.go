@@ -1,6 +1,18 @@
 package aliyun
 
+import "slices"
+
 func cloudfwNetworkSpecs() []Spec {
+	return slices.Concat(
+		firewallInternetAndNAT(),
+		firewallCEN(),
+		firewallPolicyGroups(),
+		firewallInternetPolicy(),
+		firewallPrivatePolicies(),
+	)
+}
+
+func firewallInternetAndNAT() []Spec {
 	return []Spec{
 		{
 			Kind: "internet-firewall-asset", Product: "cloudfw", List: "DescribeAssetList", Items: "Assets",
@@ -38,6 +50,11 @@ func cloudfwNetworkSpecs() []Spec {
 				{Name: "delete", Method: "DeleteSecurityProxy", Mode: "delete", TargetParam: "ProxyId"},
 			},
 		},
+	}
+}
+
+func firewallCEN() []Spec {
+	return []Spec{
 		{
 			Kind: "vpc-firewall", Product: "cloudfw", List: "DescribeTrFirewallsV2List", Items: "VpcTrFirewalls",
 			ID: "FirewallId", Name: "VpcFirewallName", State: "FirewallSwitchStatus",
@@ -93,6 +110,11 @@ func cloudfwNetworkSpecs() []Spec {
 				{Name: "delete", Method: "DeleteVpcFirewallCenConfigure", Mode: "delete"},
 			},
 		},
+	}
+}
+
+func firewallPolicyGroups() []Spec {
+	return []Spec{
 		{
 			Kind: "firewall-address-book", Product: "cloudfw", List: "DescribeAddressBook", Items: "Acls",
 			ID: "GroupUuid", Name: "GroupName",
@@ -128,6 +150,11 @@ func cloudfwNetworkSpecs() []Spec {
 			Global: true,
 			Fields: map[string]string{"acl_rule_count": "AclRuleCount", "is_default": "IsDefault", "member_uid": "MemberUid"},
 		},
+	}
+}
+
+func firewallInternetPolicy() []Spec {
+	return []Spec{
 		{
 			Kind: "internet-firewall-rule", Product: "cloudfw", List: "DescribeControlPolicy",
 			Items: "Policys", ID: "AclUuid", Name: "Description", State: "Release",
@@ -161,6 +188,11 @@ func cloudfwNetworkSpecs() []Spec {
 					TokenParam: "ClientToken", Inputs: networkInputs("Direction")},
 			},
 		},
+	}
+}
+
+func firewallPrivatePolicies() []Spec {
+	return []Spec{
 		{
 			Kind: "nat-firewall-rule", Product: "cloudfw", List: "DescribeNatFirewallControlPolicy",
 			Items: "Policys", ID: "AclUuid", Name: "Description", State: "Release",

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,17 +25,12 @@ var edgeArgs = map[string]string{
 }
 
 func permittedEdgeArg(fn, arg string) bool {
-	for _, v := range strings.Fields(edgeArgs[fn]) {
-		if v == arg {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(strings.Fields(edgeArgs[fn]), arg)
 }
 func edgeConfigInput(_ cn.ResourceRef, p map[string]any) error {
 	v, ok := p["Functions"].(string)
 	if !ok {
-		return errors.New("Functions must be a JSON array encoded as a string")
+		return errors.New("parameter Functions must be a JSON array encoded as a string")
 	}
 	var fs []struct {
 		Name string `json:"functionName"`
@@ -65,7 +61,7 @@ func domainURLs(r cn.ResourceRef, p map[string]any) error {
 	if strings.TrimSpace(v) == "" {
 		return errors.New("one or more URLs required")
 	}
-	for _, part := range strings.Fields(v) {
+	for part := range strings.FieldsSeq(v) {
 		u, e := url.Parse(part)
 		if e != nil || u.User != nil || sensitiveURL(u) || u.Fragment != "" || !(u.Scheme == "http" || u.Scheme == "https") || !strings.EqualFold(strings.TrimSuffix(u.Hostname(), "."), strings.TrimSuffix(r.ID, ".")) {
 			return errors.New("URL must target the selected acceleration domain")
@@ -76,14 +72,14 @@ func domainURLs(r cn.ResourceRef, p map[string]any) error {
 func edgeDomainSpecs(product string) []Spec {
 	isD := product == "dcdn"
 	list, add, update, start, stop, del := "DescribeUserDomains", "AddCdnDomain", "ModifyCdnDomain", "StartCdnDomain", "StopCdnDomain", "DeleteCdnDomain"
-	config, writeConfig, delConfig, readCert, setCert := "DescribeCdnDomainConfigs", "BatchSetCdnDomainConfig", "DeleteSpecificConfig", "DescribeDomainCertificateInfo", "SetCdnDomainSSLCertificate"
-	purge, preload, job, jobItems, quota := "RefreshObjectCaches", "PushObjectCache", "DescribeRefreshTasks", "Tasks.CDNTask", "DescribeRefreshQuota"
-	certEnabled, protocol, extra := "ServerCertificateStatus", "SslProtocol", "CdnType Coverage"
+	writeConfig, delConfig, setCert := "BatchSetCdnDomainConfig", "DeleteSpecificConfig", "SetCdnDomainSSLCertificate"
+	purge, preload := "RefreshObjectCaches", "PushObjectCache"
+	protocol, extra := "SslProtocol", "CdnType Coverage"
 	if isD {
 		list, add, update, start, stop, del = "DescribeDcdnUserDomains", "AddDcdnDomain", "UpdateDcdnDomain", "StartDcdnDomain", "StopDcdnDomain", "DeleteDcdnDomain"
-		config, writeConfig, delConfig, readCert, setCert = "DescribeDcdnDomainConfigs", "BatchSetDcdnDomainConfigs", "DeleteDcdnSpecificConfig", "DescribeDcdnDomainCertificateInfo", "SetDcdnDomainSSLCertificate"
-		purge, preload, job, jobItems, quota = "RefreshDcdnObjectCaches", "PreloadDcdnObjectCaches", "DescribeDcdnRefreshTasks", "Tasks.Task", "DescribeDcdnRefreshQuota"
-		certEnabled, protocol, extra = "SSLProtocol", "SSLProtocol", "FunctionType Scene"
+		writeConfig, delConfig, setCert = "BatchSetDcdnDomainConfigs", "DeleteDcdnSpecificConfig", "SetDcdnDomainSSLCertificate"
+		purge, preload = "RefreshDcdnObjectCaches", "PreloadDcdnObjectCaches"
+		protocol, extra = "SSLProtocol", "FunctionType Scene"
 	}
 	domain := Spec{Kind: product + "-domain", Product: product, Global: true, List: list, Items: "Domains.PageData", ID: "DomainName", Name: "DomainName", State: "DomainStatus", Page: "number", SizeParam: "PageSize", Fields: deliveryFields("DomainName DomainId DomainStatus Cname ResourceGroupId Sources:Sources.Source SSLProtocol:" + protocol + " " + extra)}
 	createFields := "DomainName Scope Sources ResourceGroupId"
@@ -113,49 +109,29 @@ func edgeDomainSpecs(product string) []Spec {
 	tls := deliveryAction("set-certificate", setCert, "task", "DomainName", "", "SSLProtocol CertType CertId CertRegion CertName SSLPub SSLPri")
 	tls.Secrets = []string{"SSLPub", "SSLPri"}
 	domain.Actions = []Action{create, deliveryAction("update-origins", update, "task", "DomainName", "", "Sources"), deliveryAction("start", start, "task", "DomainName", "", ""), deliveryAction("stop", stop, "task", "DomainName", "", ""), deliveryAction("delete", del, "delete", "DomainName", "", ""), conf, drop, tls, cache, warm}
+	return append([]Spec{domain}, edgeDomainChildren(product)...)
+}
+
+func edgeDomainChildren(product string) []Spec {
+	isD := product == "dcdn"
+	config, readCert, certEnabled := "DescribeCdnDomainConfigs", "DescribeDomainCertificateInfo", "ServerCertificateStatus"
+	job, jobItems, quota := "DescribeRefreshTasks", "Tasks.CDNTask", "DescribeRefreshQuota"
+	if isD {
+		config, readCert, certEnabled = "DescribeDcdnDomainConfigs", "DescribeDcdnDomainCertificateInfo", "SSLProtocol"
+		job, jobItems, quota = "DescribeDcdnRefreshTasks", "Tasks.Task", "DescribeDcdnRefreshQuota"
+	}
 	child := func(suffix, method, items, id, name, state, page, field string) Spec {
-		return Spec{Kind: product + "-" + suffix, ParentKind: domain.Kind, ParentParam: "DomainName", Product: product, Global: true, List: method, Items: items, ID: id, Name: name, State: state, Page: page, Fields: deliveryFields(field)}
+		return Spec{Kind: product + "-" + suffix, ParentKind: product + "-domain", ParentParam: "DomainName", Product: product, Global: true, List: method, Items: items, ID: id, Name: name, State: state, Page: page, Fields: deliveryFields(field)}
 	}
 	settings := child("config", config, "DomainConfigs.DomainConfig", "ConfigId", "FunctionName", "Status", "single", "FunctionName ConfigId ParentId Status")
 	names := []string{"forward_scheme", "set_req_host_header", "https_origin_sni", "filetype_based_ttl_set", "path_based_ttl_set", "https_force", "dynamic"}
 	settings.Defaults = map[string]any{"FunctionNames": strings.Join(names, ",")}
-	settings.Project = func(r *cn.Resource, p *cn.Resource, raw map[string]any) []cn.Relation {
-		dependentID(r, p, raw)
-		container, _ := raw["FunctionArgs"].(map[string]any)
-		vals := map[string]any{}
-		for _, v := range objectsOf(container["FunctionArg"]) {
-			key, _ := v["ArgName"].(string)
-			if permittedEdgeArg(r.Name, key) && safeEdgeArg(key, scalar(v["ArgValue"])) {
-				vals[key] = v["ArgValue"]
-			}
-		}
-		r.Fields["FunctionArgs"] = vals
-		return nil
-	}
+	settings.Project = projectEdgeSettings
 	cert := child("certificate-binding", readCert, "CertInfos.CertInfo", "DomainName", "CertName", "Status", "single", "CertName CertId CertDomainName CertRegion CertType CertExpireTime Status DomainCnameStatus SSLProtocol:"+certEnabled)
 	if isD {
 		delete(cert.Fields, "DomainCnameStatus")
 	}
-	cert.Project = func(r *cn.Resource, p *cn.Resource, raw map[string]any) []cn.Relation {
-		if p != nil {
-			r.Ref.ID = p.Ref.ID
-		}
-		key := "ServerCertificate"
-		if isD {
-			key = "SSLPub"
-		}
-		if hash := observedFingerprint(scalar(raw[key])); hash != "" {
-			r.Fields["FingerprintSHA256"] = hash
-		}
-		id := numberField(r.Fields["CertId"])
-		region := numberField(r.Fields["CertRegion"])
-		if id == "" || region == "" || r.Fields["CertType"] != "cas" {
-			return nil
-		}
-		target := r.Ref
-		target.Region, target.Kind, target.ID = region, "certificate", id
-		return []cn.Relation{{From: r.Ref, To: target, Kind: "uses-certificate"}}
-	}
+	cert.Project = edgeBindingProjection(isD)
 	tasks := child("cache-task", job, jobItems, "TaskId", "ObjectType", "Status", "number", "TaskId ObjectType Process Status CreationTime")
 	tasks.SizeParam = "PageSize"
 	tasks.Project = func(r *cn.Resource, p *cn.Resource, raw map[string]any) []cn.Relation {
@@ -177,7 +153,7 @@ func edgeDomainSpecs(product string) []Spec {
 		sb, hit, stat = "DescribeDcdnDomainBpsData", "DescribeDcdnDomainHitRateData", "DescribeDcdnDomainHttpCodeData"
 		hits, codes = "HitRatePerInterval.DataModule", "DataPerInterval.DataModule"
 	}
-	metrics := []Spec{domain, settings, cert, tasks, q}
+	metrics := []Spec{settings, cert, tasks, q}
 	for _, m := range []struct{ kind, method, points string }{{"bandwidth", sb, points}, {"hit-rate", hit, hits}, {"http-status", stat, codes}} {
 		metric := child(m.kind, m.method, ".", "DomainName", "DomainName", "", "single", "StartTime EndTime DataInterval Samples:"+m.points)
 		metric.ParentQuery = func(r cn.Resource) map[string]any {
@@ -190,3 +166,40 @@ func edgeDomainSpecs(product string) []Spec {
 	return metrics
 }
 func urlEvidenceKey(v string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(v))) }
+
+func projectEdgeSettings(r *cn.Resource, p *cn.Resource, raw map[string]any) []cn.Relation {
+	dependentID(r, p, raw)
+	container, _ := raw["FunctionArgs"].(map[string]any)
+	vals := map[string]any{}
+	for _, v := range objectsOf(container["FunctionArg"]) {
+		key, _ := v["ArgName"].(string)
+		if permittedEdgeArg(r.Name, key) && safeEdgeArg(key, scalar(v["ArgValue"])) {
+			vals[key] = v["ArgValue"]
+		}
+	}
+	r.Fields["FunctionArgs"] = vals
+	return nil
+}
+
+func edgeBindingProjection(dcdn bool) func(*cn.Resource, *cn.Resource, map[string]any) []cn.Relation {
+	key := "ServerCertificate"
+	if dcdn {
+		key = "SSLPub"
+	}
+	return func(r *cn.Resource, p *cn.Resource, raw map[string]any) []cn.Relation {
+		if p != nil {
+			r.Ref.ID = p.Ref.ID
+		}
+		if hash := observedFingerprint(scalar(raw[key])); hash != "" {
+			r.Fields["FingerprintSHA256"] = hash
+		}
+		id := numberField(r.Fields["CertId"])
+		region := numberField(r.Fields["CertRegion"])
+		if id == "" || region == "" || r.Fields["CertType"] != "cas" {
+			return nil
+		}
+		target := r.Ref
+		target.Region, target.Kind, target.ID = region, "certificate", id
+		return []cn.Relation{{From: r.Ref, To: target, Kind: "uses-certificate"}}
+	}
+}
