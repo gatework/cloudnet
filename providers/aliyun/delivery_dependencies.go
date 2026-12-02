@@ -18,12 +18,12 @@ func canonicalName(s string) string {
 }
 
 type cnameReader interface {
-	LookupCNAME(context.Context, string) (string, error)
+	LookupCNAME(ctx context.Context, host string) (string, error)
 }
 
-func retiredCNAME(ctx context.Context, resolver cnameReader, domain, old string, expects []cn.Expectation) (any, error) {
+func retiredCNAME(ctx context.Context, resolver cnameReader, domain, old string, expects []cn.Expectation) (guardEvidence, error) {
 	if old == "" {
-		return nil, errors.New("missing assigned CNAME for retirement")
+		return guardEvidence{}, errors.New("missing assigned CNAME for retirement")
 	}
 	name := domain
 	if strings.HasPrefix(domain, "*.") {
@@ -35,7 +35,7 @@ func retiredCNAME(ctx context.Context, resolver cnameReader, domain, old string,
 			}
 		}
 		if name == "" {
-			return nil, errors.New("wildcard domain retirement requires a representative DNS expectation")
+			return guardEvidence{}, errors.New("wildcard domain retirement requires a representative DNS expectation")
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -44,125 +44,130 @@ func retiredCNAME(ctx context.Context, resolver cnameReader, domain, old string,
 	if e != nil {
 		var d *net.DNSError
 		if errors.As(e, &d) && d.IsNotFound {
-			return []string{name, "absent"}, nil
+			return guardEvidence{[]string{name, "absent"}}, nil
 		}
-		return nil, e
+		return guardEvidence{}, e
 	}
 	actual = canonicalName(actual)
 	if actual == canonicalName(old) {
-		return nil, errors.New("public DNS still points to this edge service")
+		return guardEvidence{}, errors.New("public DNS still points to this edge service")
 	}
 	canonicalOld, e := resolver.LookupCNAME(ctx, old)
 	if e != nil {
 		var d *net.DNSError
 		if !errors.As(e, &d) || !d.IsNotFound {
-			return nil, e
+			return guardEvidence{}, e
 		}
 	}
 	if e == nil && actual == canonicalName(canonicalOld) {
-		return nil, errors.New("DNS still resolves through the retiring service or shares its canonical endpoint")
+		return guardEvidence{}, errors.New("DNS still resolves through the retiring service or shares its canonical endpoint")
 	}
 	for _, x := range expects {
 		if x.Target.Kind == "dns-cname" && canonicalName(x.Target.ID) == canonicalName(name) && actual != canonicalName(scalar(x.Equals)) {
-			return nil, errors.New("new DNS destination has not been observed")
+			return guardEvidence{}, errors.New("new DNS destination has not been observed")
 		}
 	}
-	return []string{name, actual}, nil
+	return guardEvidence{[]string{name, actual}}, nil
 }
 func originIsTarget(v any, identities map[string]bool) bool {
 	addr := canonicalName(scalar(v))
 	return addr != "" && identities[addr]
 }
-func deliveryRetirement(ctx context.Context, p *Provider, c cn.Change, r *cn.Resource) (any, error) {
+func deliveryRetirement(ctx context.Context, p *Provider, c cn.Change, r *cn.Resource) (guardEvidence, error) {
 	switch r.Ref.Kind {
 	case "cdn-domain", "dcdn-domain":
 		if !strings.EqualFold(r.State, "offline") {
-			return nil, errors.New("stop the source acceleration domain before deleting it")
+			return guardEvidence{}, errors.New("stop the source acceleration domain before deleting it")
 		}
 		return retiredCNAME(ctx, net.DefaultResolver, r.Ref.ID, scalar(r.Fields["Cname"]), c.Expect)
 	case "esa-origin-pool":
 		if scalar(r.Fields["ReferenceLBCount"]) != "0" {
-			return nil, errors.New("origin pool retirement requires a confirmed zero reference count")
+			return guardEvidence{}, errors.New("origin pool retirement requires a confirmed zero reference count")
 		}
 	case "alb", "nlb", "clb":
-		identities := map[string]bool{}
-		for _, k := range []string{"DNSName", "Address"} {
-			if v := canonicalName(scalar(r.Fields[k])); v != "" {
-				identities[v] = true
-			}
-		}
-		if len(identities) == 0 {
-			return nil, errors.New("load balancer has no observed DNS or IP identity")
-		}
-		kinds := []string{"cdn-domain", "dcdn-domain", "esa-record", "esa-origin-pool", "esa-origin-rule"}
-		snap, e := p.Discover(ctx, r.Ref.Account, nil, kinds)
-		if e != nil {
-			return nil, e
-		}
-		for _, cov := range snap.Coverage {
-			if cov.Status != "complete" {
-				return nil, fmt.Errorf("edge origin coverage incomplete for %s", cov.Kind)
-			}
-		}
-		for _, s := range snap.Resources {
-			found := originIsTarget(s.Fields["Origin"], identities) || originIsTarget(s.Fields["DnsRecord"], identities)
-			for _, source := range objectsOf(s.Fields["Sources"]) {
-				found = found || originIsTarget(source["Content"], identities)
-			}
-			for _, origin := range objectsOf(s.Fields["Origins"]) {
-				found = found || originIsTarget(origin["Address"], identities)
-			}
-			if found {
-				return nil, fmt.Errorf("load balancer remains an origin of %s %s", s.Ref.Kind, s.Ref.ID)
-			}
-		}
-		return kinds, nil
+		return checkRetiringOrigin(ctx, p, r)
 	}
-	return nil, nil
+	return guardEvidence{}, nil
 }
-func edgeQuota(ctx context.Context, p *Provider, c cn.Change, r *cn.Resource) (any, error) {
+
+func checkRetiringOrigin(ctx context.Context, p *Provider, r *cn.Resource) (guardEvidence, error) {
+	identities := map[string]bool{}
+	for _, k := range []string{"DNSName", "Address"} {
+		if v := canonicalName(scalar(r.Fields[k])); v != "" {
+			identities[v] = true
+		}
+	}
+	if len(identities) == 0 {
+		return guardEvidence{}, errors.New("load balancer has no observed DNS or IP identity")
+	}
+	kinds := []string{"cdn-domain", "dcdn-domain", "esa-record", "esa-origin-pool", "esa-origin-rule"}
+	snap, e := p.Discover(ctx, r.Ref.Account, nil, kinds)
+	if e != nil {
+		return guardEvidence{}, e
+	}
+	for _, cov := range snap.Coverage {
+		if cov.Status != "complete" {
+			return guardEvidence{}, fmt.Errorf("edge origin coverage incomplete for %s", cov.Kind)
+		}
+	}
+	for _, s := range snap.Resources {
+		found := originIsTarget(s.Fields["Origin"], identities) || originIsTarget(s.Fields["DnsRecord"], identities)
+		for _, source := range objectsOf(s.Fields["Sources"]) {
+			found = found || originIsTarget(source["Content"], identities)
+		}
+		for _, origin := range objectsOf(s.Fields["Origins"]) {
+			found = found || originIsTarget(origin["Address"], identities)
+		}
+		if found {
+			return guardEvidence{}, fmt.Errorf("load balancer remains an origin of %s %s", s.Ref.Kind, s.Ref.ID)
+		}
+	}
+	return guardEvidence{kinds}, nil
+}
+
+func edgeQuota(ctx context.Context, p *Provider, c cn.Change, r *cn.Resource) (guardEvidence, error) {
 	if r.Ref.Kind == "esa-site" {
 		if c.Action == "preload" {
 			urls := c.Parameters["Content"]
-			return nil, checkSiteURLs(r, urls, false)
+			return guardEvidence{}, checkSiteURLs(r, urls, false)
 		}
 		pt := scalar(c.Parameters["Type"])
 		key := map[string]string{"hostname": "Hostnames", "file": "Files", "directory": "Directories", "ignoreParams": "IgnoreParams", "purgeall": "PurgeAll"}[pt]
 		content, _ := c.Parameters["Content"].(map[string]any)
 		if key == "" || !onlyKeys(content, key) || content[key] == nil {
-			return nil, errors.New("unsupported ESA purge type or content")
+			return guardEvidence{}, errors.New("unsupported ESA purge type or content")
 		}
 		count := 1
 		if pt == "purgeall" {
 			if content[key] != true {
-				return nil, errors.New("site-wide purge requires PurgeAll=true")
+				return guardEvidence{}, errors.New("site-wide purge requires PurgeAll=true")
 			}
 		} else {
 			if err := checkSiteURLs(r, content[key], pt == "hostname"); err != nil {
-				return nil, err
+				return guardEvidence{}, err
 			}
 			count = len(arrayValues(content[key]))
 		}
 		id, _ := strconv.ParseInt(r.Ref.ID, 10, 64)
 		b, e := p.caller.Call(ctx, "esa", r.Ref.Account, "", "GetPurgeQuota", map[string]any{"Type": pt, "SiteId": id})
 		if e != nil {
-			return nil, e
+			return guardEvidence{}, e
 		}
 		limit, e1 := strconv.ParseInt(scalar(b["Quota"]), 10, 64)
 		used, e2 := strconv.ParseInt(scalar(b["Usage"]), 10, 64)
 		if e1 != nil || e2 != nil || limit-used < int64(count) {
-			return nil, errors.New("insufficient or indeterminate ESA purge quota")
+			return guardEvidence{}, errors.New("insufficient or indeterminate ESA purge quota")
 		}
-		return nil, nil
+		return guardEvidence{}, nil
 	}
-	product := strings.Split(r.Ref.Kind, "-")[0]
+	product, _, _ := strings.Cut(r.Ref.Kind, "-")
 	method := "DescribeRefreshQuota"
 	if product == "dcdn" {
 		method = "DescribeDcdnRefreshQuota"
 	}
 	b, e := p.caller.Call(ctx, product, r.Ref.Account, "", method, nil)
 	if e != nil {
-		return nil, e
+		return guardEvidence{}, e
 	}
 	key := "UrlRemain"
 	if c.Action == "preload" {
@@ -179,9 +184,9 @@ func edgeQuota(ctx context.Context, p *Provider, c cn.Change, r *cn.Resource) (a
 	}
 	left, e := strconv.ParseInt(scalar(b[key]), 10, 64)
 	if e != nil || left < int64(len(strings.Fields(scalar(c.Parameters["ObjectPath"])))) {
-		return nil, errors.New("insufficient or indeterminate edge cache quota")
+		return guardEvidence{}, errors.New("insufficient or indeterminate edge cache quota")
 	}
-	return nil, nil
+	return guardEvidence{}, nil
 }
 func checkSiteURLs(site *cn.Resource, v any, hosts bool) error {
 	items := arrayValues(v)

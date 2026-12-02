@@ -1,6 +1,19 @@
 package aliyun
 
+import "slices"
+
 func cbnNetworkSpecs() []Spec {
+	return slices.Concat(
+		cenRouters(),
+		cenVPCAttachments(),
+		cenRouting(),
+		cenRoutePolicies(),
+		cenGrantsAndBasicRoutes(),
+		cenGatewayAttachments(),
+	)
+}
+
+func cenRouters() []Spec {
 	return []Spec{
 		{
 			Kind: "cen", Product: "cbn", List: "DescribeCens", Items: "Cens.Cen", ID: "CenId", Name: "Name", State: "Status",
@@ -37,6 +50,11 @@ func cbnNetworkSpecs() []Spec {
 					TokenParam: "ClientToken"},
 			},
 		},
+	}
+}
+
+func cenVPCAttachments() []Spec {
+	return []Spec{
 		{
 			Kind: "tr-vpc-attachment", Product: "cbn", List: "ListTransitRouterVpcAttachments",
 			Items: "TransitRouterAttachments", ID: "TransitRouterAttachmentId", Name: "TransitRouterAttachmentName",
@@ -97,6 +115,11 @@ func cbnNetworkSpecs() []Spec {
 					TokenParam: "ClientToken"},
 			},
 		},
+	}
+}
+
+func cenRouting() []Spec {
+	return []Spec{
 		{
 			Kind: "tr-route-table", Product: "cbn", List: "ListTransitRouterRouteTables", Items: "TransitRouterRouteTables",
 			ID: "TransitRouterRouteTableId", Name: "TransitRouterRouteTableName", State: "TransitRouterRouteTableStatus",
@@ -151,6 +174,11 @@ func cbnNetworkSpecs() []Spec {
 					TokenParam: "ClientToken", Inputs: networkInputs("TransitRouterRouteTableId")},
 			},
 		},
+	}
+}
+
+func cenRoutePolicies() []Spec {
+	return []Spec{
 		{
 			Kind: "tr-association", Product: "cbn", List: "ListTransitRouterRouteTableAssociations",
 			Items: "TransitRouterAssociations", ID: "TransitRouterAttachmentId,TransitRouterRouteTableId",
@@ -200,6 +228,11 @@ func cbnNetworkSpecs() []Spec {
 					RegionParam: "CenRegionId", Inputs: networkInputs("CenId")},
 			},
 		},
+	}
+}
+
+func cenGrantsAndBasicRoutes() []Spec {
+	return []Spec{
 		{
 			Kind: "cen-vpc-grant", Product: "cbn", List: "DescribeGrantRulesToCen", Items: "GrantRules.GrantRule",
 			ID:   "CenId,ChildInstanceOwnerId,ChildInstanceId",
@@ -222,6 +255,11 @@ func cbnNetworkSpecs() []Spec {
 				"preference": "Preference", "type": "Type", "to_other_region_status": "ToOtherRegionStatus"},
 			Project: networkBasicRoute,
 		},
+	}
+}
+
+func cenGatewayAttachments() []Spec {
+	return []Spec{
 		{
 			Kind: "tr-vbr-attachment", Product: "cbn", List: "ListTransitRouterVbrAttachments",
 			Items: "TransitRouterAttachments", ID: "TransitRouterAttachmentId", Name: "TransitRouterAttachmentName",

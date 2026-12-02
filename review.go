@@ -4,12 +4,15 @@ import (
 	"context"
 )
 
+// FieldChange pairs a requested field with its observed prior value when available.
 type FieldChange struct {
 	Parameter    string `json:"parameter"`
 	KnownCurrent bool   `json:"known_current"`
 	Current      any    `json:"current,omitempty"`
 	Desired      any    `json:"desired"`
 }
+
+// ReadAPI identifies a scoped native read supporting preflight.
 type ReadAPI struct {
 	Product       string   `json:"product"`
 	Account       string   `json:"account"`
@@ -18,6 +21,8 @@ type ReadAPI struct {
 	RAMActions    []string `json:"ram_actions,omitempty"`
 	Documentation string   `json:"documentation,omitempty"`
 }
+
+// ChangeReview records the differences, dependencies, and risks observed during planning.
 type ChangeReview struct {
 	NativeReadback   string `json:"native_readback"`
 	TokenParameter   string `json:"token_parameter,omitempty"`
@@ -40,7 +45,7 @@ type ChangeReview struct {
 	Irreversible        bool          `json:"irreversible"`
 }
 type changeReviewer interface {
-	Review(context.Context, Change) (string, ChangeReview, error)
+	Review(ctx context.Context, change Change) (string, ChangeReview, error)
 }
 
 func (s *Store) enrichReview(ctx context.Context, target ResourceRef, review *ChangeReview) error {

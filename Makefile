@@ -1,26 +1,36 @@
-GO ?= go
-PACKAGES := ./... ./providers/aliyun/... ./cli/...
+.DEFAULT_GOAL := build
+include standard.mk
 
-.PHONY: build test vet race check
+# Apply each shared gate to all three published modules, including when invoked
+# individually. The included recipes run the root module's part of each gate.
+GATES := standard fmt tidy vet lint arch test vuln
+NESTED_GATES := $(addprefix nested-,$(GATES))
+.PHONY: $(NESTED_GATES)
+$(GATES): %: nested-%
+$(NESTED_GATES): nested-%:
+	$(MAKE) --no-print-directory -C providers/aliyun $*
+	$(MAKE) --no-print-directory -C cli $*
+
+CHECK_EXTRA += integration workflow-lint
+
+.PHONY: build race catalog verify-cli integration workflow-lint package
 build:
-	$(GO) build -o bin/cloudnet ./cli/cmd/cloudnet
+	mkdir -p bin
+	$(GO) -C cli build -o "$(CURDIR)/bin/cloudnet" ./cmd/cloudnet
 
-test:
-	$(GO) test $(PACKAGES)
+race: test
 
-vet:
-	$(GO) vet $(PACKAGES)
+catalog:
+	sh scripts/workspace.sh catalog
 
-race:
-	$(GO) test -race $(PACKAGES)
-
-check: test vet
-
-.PHONY: catalog
-catalog: build
-	python3 tools/update_catalog.py
-	$(GO) build -o bin/cloudnet ./cli/cmd/cloudnet
-
-.PHONY: verify-cli
 verify-cli: build
 	python3 tools/verify_cli.py
+
+integration:
+	sh scripts/workspace.sh integration
+
+workflow-lint:
+	$(GO) run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+package:
+	python3 scripts/package.py

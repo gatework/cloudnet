@@ -38,7 +38,7 @@ func TestCertificateRenewalRequiresPrepaidOrderAndBindsReturnedOrder(t *testing.
 			requested, _ = args["OrderId"].(int64)
 			return map[string]any{"RequestId": "req-new", "OrderId": 42}, nil
 		case "ListUserCertificateOrder":
-			return map[string]any{"TotalCount": 1, "CertificateOrderList": []any{map[string]any{"OrderId": 42, "Status": "PAYED", "ProductCode": "dv-plan", "SourceType": "cpack"}}}, nil
+			return map[string]any{"TotalCount": 1, "CertificateOrderList": []any{map[string]any{"OrderId": 42, "Status": "PAID", "ProductCode": "dv-plan", "SourceType": "cpack"}}}, nil
 		default:
 			return nil, fmt.Errorf("unexpected %s", method)
 		}

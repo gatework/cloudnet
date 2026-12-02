@@ -10,12 +10,15 @@ import (
 	"time"
 )
 
+// RelationObservation pairs a reported relationship with its observation time and snapshot.
 type RelationObservation struct {
 	Relation
 	SnapshotID string    `json:"snapshot_id"`
 	ObservedAt time.Time `json:"observed_at"`
 	Historical bool      `json:"historical,omitempty"`
 }
+
+// LedgerDetail records one ledger entry and the relationships observed for its resource.
 type LedgerDetail struct {
 	LedgerRow
 	SnapshotID string                `json:"snapshot_id,omitempty"`
@@ -61,6 +64,7 @@ func (s *Store) LedgerDetail(ctx context.Context, id string, ref ResourceRef) (L
 	return d, nil
 }
 
+// LedgerChange describes changes to a single resource or its registration between batches.
 type LedgerChange struct {
 	Ref              ResourceRef `json:"ref"`
 	ResourceChange   string      `json:"resource_change,omitempty"`
@@ -68,6 +72,8 @@ type LedgerChange struct {
 	Before           *LedgerRow  `json:"before,omitempty"`
 	After            *LedgerRow  `json:"after,omitempty"`
 }
+
+// LedgerComparison holds the scoped differences between two fixed inventory batches.
 type LedgerComparison struct {
 	From    string         `json:"from"`
 	To      string         `json:"to"`
@@ -145,17 +151,7 @@ func (s *Store) LedgerDiff(ctx context.Context, from, to string) (LedgerComparis
 		return LedgerComparison{}, err
 	}
 	result := LedgerComparison{From: from, To: to, Changes: []LedgerChange{}}
-	byRef := map[ResourceRef]LedgerChange{}
-	for _, r := range older {
-		byRef[r.Resource.Ref] = LedgerChange{Ref: r.Resource.Ref, Before: &r}
-	}
-	for _, r := range newer {
-		ref := r.Resource.Ref
-		x := byRef[ref]
-		x.Ref = ref
-		x.After = &r
-		byRef[ref] = x
-	}
+	byRef := pairLedgerRows(older, newer)
 	ga := indexSnapshot(a)
 	for _, x := range byRef {
 		x.ResourceChange = observationChange(x.Before, x.After, ga.status(x.Ref))
@@ -184,4 +180,19 @@ func (s *Store) LedgerDiff(ctx context.Context, from, to string) (LedgerComparis
 		return cmp.Or(strings.Compare(a.Ref.Key(), b.Ref.Key()), strings.Compare(a.ResourceChange, b.ResourceChange))
 	})
 	return result, nil
+}
+
+func pairLedgerRows(older, newer []LedgerRow) map[ResourceRef]LedgerChange {
+	byRef := map[ResourceRef]LedgerChange{}
+	for _, r := range older {
+		byRef[r.Resource.Ref] = LedgerChange{Ref: r.Resource.Ref, Before: &r}
+	}
+	for _, r := range newer {
+		ref := r.Resource.Ref
+		x := byRef[ref]
+		x.Ref = ref
+		x.After = &r
+		byRef[ref] = x
+	}
+	return byRef
 }

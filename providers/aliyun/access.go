@@ -8,6 +8,7 @@ import (
 	cn "github.com/gatework/cloudnet"
 )
 
+// APIAccess describes the native method, SDK and RAM permissions for an operation.
 type APIAccess = cn.APIAccess
 
 type productAccess struct {

@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/spf13/cobra"
+
 	cn "github.com/gatework/cloudnet"
 	"github.com/gatework/cloudnet/providers/aliyun"
-	"github.com/spf13/cobra"
 )
 
 // Each step uses the profile of its own resource owner; a cross-account
@@ -18,18 +19,6 @@ type drivers struct {
 	cache map[string]*aliyun.Provider
 }
 
-func (d *drivers) get(account string) (*aliyun.Provider, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if p := d.cache[account]; p != nil {
-		return p, nil
-	}
-	p, e := d.app.provider(account)
-	if e == nil {
-		d.cache[account] = p
-	}
-	return p, e
-}
 func (d *drivers) ValidateChange(c cn.Change) error {
 	p, e := d.get(c.Target.Account)
 	if e != nil {
@@ -89,7 +78,7 @@ func (d *drivers) CheckExpectation(ctx context.Context, x cn.Expectation) (bool,
 func (app *application) workflows() *cobra.Command {
 	g := group("workflow", "跨资源、跨账号的有序业务变更")
 	ds := &drivers{app: app, cache: map[string]*aliyun.Provider{}}
-	var file, digest string
+	var file string
 	readSteps := func() ([]cn.WorkflowStep, error) {
 		if file == "" {
 			return nil, fmt.Errorf("%w: --file required", errUsage)
@@ -106,7 +95,7 @@ func (app *application) workflows() *cobra.Command {
 			return e
 		}
 		if e := cn.ValidateWorkflow(steps, aliyun.New(&aliyun.SDK{})); e != nil {
-			return fmt.Errorf("%w: %v", errUsage, e)
+			return fmt.Errorf("%w: %w", errUsage, e)
 		}
 		return app.output(c, map[string]any{"valid": true, "step_count": len(steps)})
 	})
@@ -116,7 +105,7 @@ func (app *application) workflows() *cobra.Command {
 		if e != nil {
 			return e
 		}
-		if e := app.dbOpen(); e != nil {
+		if e := app.dbOpen(c.Context()); e != nil {
 			return e
 		}
 		res, e := app.store.PlanWorkflow(c.Context(), steps, ds)
@@ -126,8 +115,34 @@ func (app *application) workflows() *cobra.Command {
 		return app.output(c, res)
 	})
 	plan.Flags().StringVar(&file, "file", "", "工作流 YAML 文件")
+	g.AddCommand(validate, plan)
+	app.addWorkflowExecution(g, ds)
+	return g
+}
+func (d *drivers) Review(ctx context.Context, c cn.Change) (string, cn.ChangeReview, error) {
+	p, e := d.get(c.Target.Account)
+	if e != nil {
+		return "", cn.ChangeReview{}, e
+	}
+	return p.Review(ctx, c)
+}
+
+func (d *drivers) get(account string) (*aliyun.Provider, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if p := d.cache[account]; p != nil {
+		return p, nil
+	}
+	p, e := d.app.provider(account)
+	if e == nil {
+		d.cache[account] = p
+	}
+	return p, e
+}
+func (app *application) addWorkflowExecution(g *cobra.Command, ds *drivers) {
+	var digest string
 	show := cmd("show ID", "查看不可变的工作流及其摘要", 1, func(c *cobra.Command, a []string) error {
-		if e := app.dbOpen(); e != nil {
+		if e := app.dbOpen(c.Context()); e != nil {
 			return e
 		}
 		w, e := app.store.GetWorkflow(c.Context(), a[0])
@@ -140,7 +155,7 @@ func (app *application) workflows() *cobra.Command {
 		if digest == "" {
 			return fmt.Errorf("%w: --confirm DIGEST required", errUsage)
 		}
-		if e := app.dbOpen(); e != nil {
+		if e := app.dbOpen(c.Context()); e != nil {
 			return e
 		}
 		r, e := app.store.ApplyWorkflow(c.Context(), a[0], digest, ds)
@@ -153,7 +168,7 @@ func (app *application) workflows() *cobra.Command {
 	})
 	apply.Flags().StringVar(&digest, "confirm", "", "工作流摘要")
 	resume := cmd("resume ID", "核验未决步骤并继续已确认的工作流", 1, func(c *cobra.Command, a []string) error {
-		if e := app.dbOpen(); e != nil {
+		if e := app.dbOpen(c.Context()); e != nil {
 			return e
 		}
 		r, e := app.store.ResumeWorkflow(c.Context(), a[0], ds)
@@ -165,7 +180,7 @@ func (app *application) workflows() *cobra.Command {
 		return e
 	})
 	status := cmd("status ID", "查询各步骤的回执和资源标识", 1, func(c *cobra.Command, a []string) error {
-		if e := app.dbOpen(); e != nil {
+		if e := app.dbOpen(c.Context()); e != nil {
 			return e
 		}
 		r, e := app.store.GetWorkflowRun(c.Context(), a[0])
@@ -174,13 +189,6 @@ func (app *application) workflows() *cobra.Command {
 		}
 		return app.output(c, r)
 	})
-	g.AddCommand(validate, plan, show, apply, resume, status)
-	return g
-}
-func (d *drivers) Review(ctx context.Context, c cn.Change) (string, cn.ChangeReview, error) {
-	p, e := d.get(c.Target.Account)
-	if e != nil {
-		return "", cn.ChangeReview{}, e
-	}
-	return p.Review(ctx, c)
+
+	g.AddCommand(show, apply, resume, status)
 }

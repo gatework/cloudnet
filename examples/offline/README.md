@@ -6,7 +6,7 @@
 
 ```sh
 demo_dir="$(mktemp -d)"
-go build -o "$demo_dir/cloudnet" ./cli/cmd/cloudnet
+GOWORK=off go -C cli build -o "$demo_dir/cloudnet" ./cmd/cloudnet
 demo() { "$demo_dir/cloudnet" --db "$demo_dir/demo.db" --offline --json "$@"; }
 demo snapshot import examples/offline/snapshot.json
 show_demo() { demo --snapshot offline-aliyun-network-v1 "$@"; }

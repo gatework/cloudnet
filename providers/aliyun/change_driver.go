@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"reflect"
@@ -65,37 +66,42 @@ func (p *Provider) action(c cn.Change) (Spec, Action, error) {
 		if a.Product != "" {
 			s.Product = a.Product
 		}
-		for k, v := range c.Parameters {
-			switch {
-			case slices.Contains(a.Secrets, k):
-				if !envRef.MatchString(scalar(v)) {
-					return s, a, fmt.Errorf("%s requires an env:NAME reference", k)
-				}
-			case !slices.Contains(a.Inputs, k):
-				return s, a, fmt.Errorf("unsupported %s input %s", a.Method, k)
-			case !publicValue(v):
-				return s, a, errors.New("inline credentials and private key material are prohibited")
-			}
-		}
-		if a.Validate != nil {
-			if err := a.Validate(r, c.Parameters); err != nil {
-				return s, a, err
-			}
-		}
-		for _, x := range c.Expect {
-			if x.Target.Account != r.Account {
-				return s, a, errors.New("verification target must be scoped to this account")
-			}
-			if err := p.ValidateExpectation(x); err != nil {
-				return s, a, err
-			}
-			if x.Target.ID == "$result" && a.ResultID == "" && a.Mode != "create" && a.Mode != "update" {
-				return s, a, errors.New("action has no resource output for $result")
-			}
-		}
-		return s, a, nil
+		return s, a, p.validateAction(c, a)
 	}
 	return s, Action{}, fmt.Errorf("%s does not support %s", s.Kind, c.Action)
+}
+
+func (p *Provider) validateAction(c cn.Change, a Action) error {
+	r := c.Target
+	for k, v := range c.Parameters {
+		switch {
+		case slices.Contains(a.Secrets, k):
+			if !envRef.MatchString(scalar(v)) {
+				return fmt.Errorf("%s requires an env:NAME reference", k)
+			}
+		case !slices.Contains(a.Inputs, k):
+			return fmt.Errorf("unsupported %s input %s", a.Method, k)
+		case !publicValue(v):
+			return errors.New("inline credentials and private key material are prohibited")
+		}
+	}
+	if a.Validate != nil {
+		if err := a.Validate(r, c.Parameters); err != nil {
+			return err
+		}
+	}
+	for _, x := range c.Expect {
+		if x.Target.Account != r.Account {
+			return errors.New("verification target must be scoped to this account")
+		}
+		if err := p.ValidateExpectation(x); err != nil {
+			return err
+		}
+		if x.Target.ID == "$result" && a.ResultID == "" && a.Mode != "create" && a.Mode != "update" {
+			return errors.New("action has no resource output for $result")
+		}
+	}
+	return nil
 }
 
 // WorkflowOutput describes the verified resource identifier of a command. An
@@ -119,23 +125,25 @@ func actionOutput(c cn.Change, a Action) (string, bool) {
 	return "", false
 }
 
-func (p *Provider) lookup(ctx context.Context, r cn.ResourceRef) (*cn.Resource, error) {
+func (p *Provider) lookup(ctx context.Context, r cn.ResourceRef) (*cn.Resource, bool, error) {
 	snap, e := p.Discover(ctx, r.Account, []string{r.Region}, []string{r.Kind})
 	if e != nil {
-		return nil, e
+		return nil, false, e
 	}
 	for _, cov := range snap.Coverage {
 		if cov.Status != "complete" {
-			return nil, fmt.Errorf("cannot establish %s state: %s %s", cov.Kind, cov.Status, cov.Detail)
+			return nil, false, fmt.Errorf("cannot establish %s state: %s %s", cov.Kind, cov.Status, cov.Detail)
 		}
 	}
 	for i := range snap.Resources {
 		if snap.Resources[i].Ref == r {
-			return &snap.Resources[i], nil
+			return &snap.Resources[i], true, nil
 		}
 	}
-	return nil, nil
+	return nil, false, nil
 }
+
+// LockTargets returns additional collection and parent identities touched by a change.
 func (p *Provider) LockTargets(c cn.Change) ([]cn.ResourceRef, error) {
 	s, a, e := p.action(c)
 	if e != nil {
@@ -170,9 +178,7 @@ func requestParameters(c cn.Change, a Action, token string, resolve bool) (map[s
 		if e != nil {
 			return nil, e
 		}
-		for k, x := range v {
-			m[k] = x
-		}
+		maps.Copy(m, v)
 	} else if a.TargetParam != "" {
 		m[a.TargetParam] = c.Target.ID
 	}
@@ -201,13 +207,14 @@ func (p *Provider) validateRequest(product, method string, params map[string]any
 		return err
 	}
 	if validator, ok := p.caller.(interface {
-		Validate(string, string, map[string]any) error
+		Validate(product, method string, params map[string]any) error
 	}); ok {
 		return validator.Validate(product, method, params)
 	}
 	return nil
 }
 
+// Preflight computes the precondition digest used to guard submission.
 func (p *Provider) Preflight(ctx context.Context, c cn.Change) (string, error) {
 	digest, _, e := p.Review(ctx, c)
 	return digest, e
@@ -225,14 +232,14 @@ func (p *Provider) review(ctx context.Context, c cn.Change) (string, cn.ChangeRe
 	if e := p.validateRequest(s.Product, a.Method, params); e != nil {
 		return "", review, e
 	}
-	r, e := p.lookup(ctx, c.Target)
+	r, found, e := p.lookup(ctx, c.Target)
 	if e != nil {
 		return "", review, e
 	}
-	if a.Mode == "create" && r != nil {
+	if a.Mode == "create" && found {
 		return "", review, errors.New("create target already exists")
 	}
-	if a.Mode != "create" && r == nil {
+	if a.Mode != "create" && !found {
 		return "", review, errors.New("target is absent")
 	}
 	guard, e := networkGuard(ctx, p, c, s, a, r)
@@ -243,45 +250,22 @@ func (p *Provider) review(ctx context.Context, c cn.Change) (string, cn.ChangeRe
 	if e != nil {
 		return "", review, e
 	}
-	secrets := map[string]string{}
-	for _, key := range a.Secrets {
-		if ref := scalar(c.Parameters[key]); ref != "" {
-			v, ok := os.LookupEnv(strings.TrimPrefix(ref, "env:"))
-			if !ok || v == "" {
-				return "", review, fmt.Errorf("missing secret reference for %s", key)
-			}
-			h := sha256.Sum256([]byte(v))
-			secrets[key] = hex.EncodeToString(h[:])
-		}
+	secrets, e := reviewSecrets(c, a)
+	if e != nil {
+		return "", review, e
 	}
 	var principal string
 	if v, ok := p.caller.(interface{ VerifiedPrincipal() string }); ok {
 		principal = v.VerifiedPrincipal()
 	}
-	b, e := json.Marshal([]any{r, guard, deliveryEvidence, secrets, principal})
+	b, e := json.Marshal([]any{r, guard.value, deliveryEvidence.value, secrets, principal})
 	if e != nil {
 		return "", review, e
 	}
 	h := sha256.Sum256(b)
-	cacheTask := a.Name == "refresh" || a.Name == "purge" || a.Name == "preload"
-	irreversible := a.Mode == "delete" || a.Name == "revoke" || cacheTask
-	billable := a.Mode == "create" || cacheTask || a.Name == "request" || strings.Contains(a.Method, "Bandwidth") || a.Method == "ApplyCertificate" || a.Method == "RenewCertificateOrderForPackageRequest"
-	recovery := "复核实际配置。需要回切时，按变更前的证据生成新的恢复计划。"
-	switch {
-	case a.Mode == "delete":
-		recovery = "删除被确认后，恢复需要重新创建对象、重建绑定并核验业务。"
-	case a.Name == "revoke":
-		recovery = "吊销完成后需重新签发和部署证书，再核验每个使用端点。"
-	case cacheTask:
-		recovery = "缓存任务一经提交无法撤回；按任务标识逐项核验，并观察回源流量。"
-	case a.Mode == "create":
-		recovery = "取得实际标识并验证后，可另行审阅资源释放计划；释放前先核查引用及费用。"
-	}
-	review = cn.ChangeReview{Principal: principal, Product: s.Product, Method: a.Method, Mode: a.Mode, PotentiallyBillable: billable, Irreversible: irreversible,
-		Recovery: recovery, NativeReadback: p.byKind[s.Kind].List, TokenParameter: a.TokenParam, ResultIdentifier: a.ResultID}
-
-	if guard != nil || deliveryEvidence != nil {
-		review.GuardEvidence = []any{guard, deliveryEvidence}
+	review = p.describeReview(principal, s, a)
+	if guard.value != nil || deliveryEvidence.value != nil {
+		review.GuardEvidence = []any{guard.value, deliveryEvidence.value}
 	}
 	var keys []string
 	for k := range c.Parameters {
@@ -298,6 +282,42 @@ func (p *Provider) review(ctx context.Context, c cn.Change) (string, cn.ChangeRe
 	}
 	return hex.EncodeToString(h[:]), review, nil
 }
+func (p *Provider) describeReview(principal string, s Spec, a Action) cn.ChangeReview {
+	cacheTask := a.Name == "refresh" || a.Name == "purge" || a.Name == "preload"
+	irreversible := a.Mode == "delete" || a.Name == "revoke" || cacheTask
+	billable := a.Mode == "create" || cacheTask || a.Name == "request" || strings.Contains(a.Method, "Bandwidth") || a.Method == "ApplyCertificate" || a.Method == "RenewCertificateOrderForPackageRequest"
+	recovery := "复核实际配置。需要回切时，按变更前的证据生成新的恢复计划。"
+	switch {
+	case a.Mode == "delete":
+		recovery = "删除被确认后，恢复需要重新创建对象、重建绑定并核验业务。"
+	case a.Name == "revoke":
+		recovery = "吊销完成后需重新签发和部署证书，再核验每个使用端点。"
+	case cacheTask:
+		recovery = "缓存任务一经提交无法撤回；按任务标识逐项核验，并观察回源流量。"
+	case a.Mode == "create":
+		recovery = "取得实际标识并验证后，可另行审阅资源释放计划；释放前先核查引用及费用。"
+	}
+	return cn.ChangeReview{Principal: principal, Product: s.Product, Method: a.Method, Mode: a.Mode, PotentiallyBillable: billable, Irreversible: irreversible,
+		Recovery: recovery, NativeReadback: p.byKind[s.Kind].List, TokenParameter: a.TokenParam, ResultIdentifier: a.ResultID}
+
+}
+
+func reviewSecrets(c cn.Change, a Action) (map[string]string, error) {
+	secrets := map[string]string{}
+	for _, key := range a.Secrets {
+		if ref := scalar(c.Parameters[key]); ref != "" {
+			v, ok := os.LookupEnv(strings.TrimPrefix(ref, "env:"))
+			if !ok || v == "" {
+				return nil, fmt.Errorf("missing secret reference for %s", key)
+			}
+			h := sha256.Sum256([]byte(v))
+			secrets[key] = hex.EncodeToString(h[:])
+		}
+	}
+	return secrets, nil
+}
+
+// Execute submits a previously reviewed change and returns its cloud receipt.
 func (p *Provider) Execute(ctx context.Context, c cn.Change, token string) (cn.CloudResult, error) {
 	s, a, e := p.action(c)
 	if e != nil {
@@ -318,8 +338,7 @@ func (p *Provider) Execute(ctx context.Context, c cn.Change, token string) (cn.C
 	if e != nil {
 		// Authentication failures and explicit RAM access denials cannot have
 		// accepted the mutation. Timeouts and other service errors stay ambiguous.
-		var denial CloudError
-		if errors.As(e, &denial) {
+		if denial, ok := errors.AsType[CloudError](e); ok {
 			switch denial.Code {
 			case "Forbidden.RAM", "Forbidden.NoPermission", "NoPermission", "InvalidAccessKeyId.NotFound", "InvalidSecurityToken.Expired", "SignatureDoesNotMatch":
 				return cn.CloudResult{}, errors.Join(cn.ErrNotSubmitted, e)
@@ -372,6 +391,8 @@ func equivalent(a, b any) bool {
 	sa, sb := scalar(a), scalar(b)
 	return sa != "" && sa == sb
 }
+
+// Observe verifies a submitted mutation and its additional business expectations.
 func (p *Provider) Observe(ctx context.Context, c cn.Change, result cn.CloudResult) (bool, error) {
 	_, a, e := p.action(c)
 	if e != nil {
@@ -389,7 +410,7 @@ func (p *Provider) Observe(ctx context.Context, c cn.Change, result cn.CloudResu
 		}
 		ref.ID = result.ResourceID
 	}
-	r, e := p.lookup(ctx, ref)
+	r, _, e := p.lookup(ctx, ref)
 	if e != nil {
 		return false, e
 	}
@@ -414,38 +435,46 @@ func (p *Provider) Observe(ctx context.Context, c cn.Change, result cn.CloudResu
 		}
 		native = true
 	} else if a.Mode != "task" && !deliveryVerified {
-		if r == nil {
+		matches, ready := observedFields(c, a, r)
+		if !ready {
 			return false, nil
 		}
-		state := strings.ToLower(r.State)
-		for _, pending := range []string{"pending", "creating", "updating", "configuring", "deleting", "provisioning", "failed", "error"} {
-			if state == pending {
-				return false, nil
-			}
-		}
-		matches := 0
-		unverified := 0
-		for k, v := range c.Parameters {
-			f, ok := a.Match[k]
-			if !ok {
-				unverified++
-				continue
-			}
-			if !equivalent(field(r, f), v) {
-				return false, nil
-			}
-			matches++
-		}
-		if a.Mode == "create" {
-			native = native || unverified == 0
-		} else {
-			native = native || matches > 0 && unverified == 0
-		}
+		native = native || matches
 	}
-	if len(c.Expect) == 0 {
-		return native, nil
+	if ok, err := p.observeExpectations(ctx, c.Expect, result); err != nil || !ok {
+		return false, err
 	}
-	for _, x := range c.Expect {
+	// Additional business gates never replace verification of the native mutation.
+	return native, nil
+}
+
+// observedFields separates a contradictory or pending observation from one with incomplete evidence.
+func observedFields(c cn.Change, a Action, r *cn.Resource) (matches, ready bool) {
+	if r == nil {
+		return false, false
+	}
+	state := strings.ToLower(r.State)
+	if slices.Contains([]string{"pending", "creating", "updating", "configuring", "deleting", "provisioning", "failed", "error"}, state) {
+		return false, false
+	}
+	matched := 0
+	unverified := 0
+	for k, v := range c.Parameters {
+		f, ok := a.Match[k]
+		if !ok {
+			unverified++
+			continue
+		}
+		if !equivalent(field(r, f), v) {
+			return false, false
+		}
+		matched++
+	}
+	return unverified == 0 && (a.Mode == "create" || matched > 0), true
+}
+
+func (p *Provider) observeExpectations(ctx context.Context, expectations []cn.Expectation, result cn.CloudResult) (bool, error) {
+	for _, x := range expectations {
 		ref := x.Target
 		if ref.ID == "$result" {
 			if result.ResourceID == "" {
@@ -459,11 +488,9 @@ func (p *Provider) Observe(ctx context.Context, c cn.Change, result cn.CloudResu
 			return false, e
 		}
 	}
-	// Additional business gates never replace verification of the native mutation.
-	return native, nil
+	return true, nil
 }
 
-// ValidateChange checks the typed action contract without issuing cloud calls.
 var stepRef = regexp.MustCompile(`^\$step\.[A-Za-z][A-Za-z0-9_-]{0,63}\.resource_id$`)
 
 func validationValue(v any) any {
@@ -473,11 +500,7 @@ func validationValue(v any) any {
 			return "1"
 		}
 	case map[string]any:
-		y := make(map[string]any, len(x))
-		for k, v := range x {
-			y[k] = validationValue(v)
-		}
-		return y
+		return validationParameters(x)
 	case []any:
 		y := make([]any, len(x))
 		for i, v := range x {
@@ -487,13 +510,22 @@ func validationValue(v any) any {
 	}
 	return v
 }
+func validationParameters(params map[string]any) map[string]any {
+	copyParams := make(map[string]any, len(params))
+	for k, v := range params {
+		copyParams[k] = validationValue(v)
+	}
+	return copyParams
+}
+
+// ValidateChange checks the typed action contract without issuing cloud calls.
 func (p *Provider) ValidateChange(c cn.Change) error {
 	// A later workflow step binds the real identifier before its live preflight.
 	if stepRef.MatchString(c.Target.ID) {
 		c.Target.ID = "1"
 	}
 	if c.Parameters != nil {
-		c.Parameters = validationValue(c.Parameters).(map[string]any)
+		c.Parameters = validationParameters(c.Parameters)
 	}
 
 	s, a, e := p.action(c)
@@ -516,27 +548,18 @@ func (p *Provider) ValidateExpectation(x cn.Expectation) error {
 		return errors.New("field and equals must be specified together")
 	}
 	if externalExpectation(x) {
-		if x.Target.Kind == "tls-endpoint" {
-			if x.Target.ID != "$result" && !stepRef.MatchString(x.Target.ID) {
-				host, portValue, err := net.SplitHostPort(x.Target.ID)
-				port, portErr := strconv.Atoi(portValue)
-				if err != nil || host == "" || portErr != nil || port < 1 || port > 65535 {
-					return errors.New("TLS expectation requires a host and TCP port")
-				}
-			}
-			if value := scalar(x.Equals); !stepRef.MatchString(value) {
-				_, err := cn.NormalizeFingerprint(value)
-				return err
-			}
-		}
-		return nil
+		return validateExternalExpectation(x)
 	}
 	s, ok := p.byKind[x.Target.Kind]
 	if !ok || s.Global != (x.Target.Region == "") {
 		return errors.New("invalid target scope or unsupported external gate")
 	}
-	if x.Field != "" {
-		root, path, nested := strings.Cut(x.Field, ".")
+	return validateExpectationField(s, x.Field)
+}
+
+func validateExpectationField(s Spec, fieldName string) error {
+	if fieldName != "" {
+		root, path, nested := strings.Cut(fieldName, ".")
 		if root == "" || nested && path == "" {
 			return errors.New("invalid expectation field path")
 		}
@@ -556,13 +579,31 @@ func (p *Provider) ValidateExpectation(x cn.Expectation) error {
 			// Custom projections can publish derived or conditional fields.
 			// Declarative projections expose exactly the catalogued fields.
 			if _, declared := s.Fields[root]; !declared && s.Project == nil {
-				return fmt.Errorf("%s does not expose expectation field %q", s.Kind, x.Field)
+				return fmt.Errorf("%s does not expose expectation field %q", s.Kind, fieldName)
 			}
 		}
 	}
 	return nil
 }
 
+func validateExternalExpectation(x cn.Expectation) error {
+	if x.Target.Kind == "tls-endpoint" {
+		if x.Target.ID != "$result" && !stepRef.MatchString(x.Target.ID) {
+			host, portValue, err := net.SplitHostPort(x.Target.ID)
+			port, portErr := strconv.Atoi(portValue)
+			if err != nil || host == "" || portErr != nil || port < 1 || port > 65535 {
+				return errors.New("TLS expectation requires a host and TCP port")
+			}
+		}
+		if value := scalar(x.Equals); !stepRef.MatchString(value) {
+			_, err := cn.NormalizeFingerprint(value)
+			return err
+		}
+	}
+	return nil
+}
+
+// CheckExpectation checks the requested evidence against the live target.
 func (p *Provider) CheckExpectation(ctx context.Context, x cn.Expectation) (bool, error) {
 	// Older plans can contain a null comparison. It provides no evidence
 	// about a present readback field and must keep the operation unverified.
@@ -599,14 +640,14 @@ func (p *Provider) CheckExpectation(ctx context.Context, x cn.Expectation) (bool
 			return r.Fingerprint == normalizeFingerprint(x.Equals), nil
 		}
 	}
-	r, e := p.lookup(ctx, x.Target)
+	r, found, e := p.lookup(ctx, x.Target)
 	if e != nil {
 		return false, e
 	}
 	if x.Absent {
-		return r == nil, nil
+		return !found, nil
 	}
-	return r != nil && (x.Field == "" || field(r, x.Field) != nil && equivalent(field(r, x.Field), x.Equals)), nil
+	return found && (x.Field == "" || field(r, x.Field) != nil && equivalent(field(r, x.Field), x.Equals)), nil
 }
 
 func externalExpectation(x cn.Expectation) bool {

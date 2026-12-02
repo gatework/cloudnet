@@ -10,6 +10,7 @@ import (
 	"strings"
 )
 
+// EdgeTrace collects matching edge entries and inventory coverage for a hostname.
 type EdgeTrace struct {
 	Path     string      `json:"path,omitempty"`
 	Hostname string      `json:"hostname"`
@@ -17,6 +18,8 @@ type EdgeTrace struct {
 	Entries  []EdgeEntry `json:"entries"`
 	Coverage []Coverage  `json:"coverage"`
 }
+
+// OriginOverride describes the origin settings declared by an ESA rule.
 type OriginOverride struct {
 	HTTPHost  string `json:"http_host,omitempty"`
 	TLSSNI    string `json:"tls_sni,omitempty"`
@@ -25,6 +28,8 @@ type OriginOverride struct {
 	HTTPSPort string `json:"https_port,omitempty"`
 	DNSRecord string `json:"dns_record,omitempty"`
 }
+
+// EdgeRuleEvidence describes a rule and its applicability to the requested hostname and path.
 type EdgeRuleEvidence struct {
 	ConditionID      string          `json:"condition_id,omitempty"`
 	DeploymentStatus string          `json:"deployment_status,omitempty"`
@@ -36,6 +41,7 @@ type EdgeRuleEvidence struct {
 	Sequence      string      `json:"sequence,omitempty"`
 }
 
+// EdgeEntry connects a domain or proxied record to its configuration, certificates, and origins.
 type EdgeEntry struct {
 	Rules        []EdgeRuleEvidence `json:"rules,omitempty"`
 	Ref          ResourceRef        `json:"ref"`
@@ -46,6 +52,8 @@ type EdgeEntry struct {
 	Origins      []EdgeOrigin       `json:"origins,omitempty"`
 	Limitations  []string           `json:"limitations"`
 }
+
+// EdgeOrigin describes one candidate origin and the matching load-balancer evidence.
 type EdgeOrigin struct {
 	Address       string           `json:"address,omitempty"`
 	Port          string           `json:"port,omitempty"`
@@ -123,33 +131,60 @@ func TraceEdge(s Snapshot, account, hostname string, path ...string) EdgeTrace {
 	if len(path) > 0 {
 		out.Path = strings.SplitN(path[0], "?", 2)[0]
 	}
-	if account == "" && host != "" {
-		set := map[string]bool{}
-		for _, r := range s.Resources {
-			if r.Ref.Account != "" {
-				set[r.Ref.Account] = true
-			}
-		}
-		for _, c := range s.Coverage {
-			if c.Account != "" {
-				set[c.Account] = true
-			}
-		}
-		accounts := make([]string, 0, len(set))
-		for a := range set {
-			accounts = append(accounts, a)
-		}
-		slices.Sort(accounts)
-		for _, a := range accounts {
+	if host == "" {
+		return out
+	}
+	if account == "" {
+		for _, a := range edgeAccounts(s) {
 			scoped := TraceEdge(s, a, hostname, path...)
 			out.Entries = append(out.Entries, scoped.Entries...)
 			out.Coverage = append(out.Coverage, scoped.Coverage...)
 		}
 		return out
 	}
-	if host == "" {
-		return out
+	index := indexEdges(s)
+	for _, cov := range s.Coverage {
+		if cov.Account == account && (strings.HasPrefix(cov.Kind, "cdn-") || strings.HasPrefix(cov.Kind, "dcdn-") || strings.HasPrefix(cov.Kind, "esa-")) {
+			out.Coverage = append(out.Coverage, cov)
+		}
 	}
+	for _, r := range s.Resources {
+		if r.Ref.Account == account && matchesEdgeResource(r, host) {
+			out.Entries = append(out.Entries, index.entry(r, host, out.Path))
+		}
+	}
+	slices.SortFunc(out.Entries, func(a, b EdgeEntry) int { return strings.Compare(a.Ref.Key(), b.Ref.Key()) })
+	return out
+}
+
+type edgeIndex struct {
+	graph         analysisRows
+	children      map[ResourceRef][]Resource
+	incoming      map[ResourceRef][]Relation
+	loadBalancers []Resource
+}
+
+func edgeAccounts(s Snapshot) []string {
+	set := map[string]bool{}
+	for _, r := range s.Resources {
+		if r.Ref.Account != "" {
+			set[r.Ref.Account] = true
+		}
+	}
+	for _, c := range s.Coverage {
+		if c.Account != "" {
+			set[c.Account] = true
+		}
+	}
+	accounts := make([]string, 0, len(set))
+	for a := range set {
+		accounts = append(accounts, a)
+	}
+	slices.Sort(accounts)
+	return accounts
+}
+
+func indexEdges(s Snapshot) edgeIndex {
 	g := indexSnapshot(s)
 	children := map[ResourceRef][]Resource{}
 	incoming := map[ResourceRef][]Relation{}
@@ -168,134 +203,142 @@ func TraceEdge(s Snapshot, account, hostname string, path ...string) EdgeTrace {
 			}
 		}
 	}
-	for _, cov := range s.Coverage {
-		if cov.Account == account && (strings.HasPrefix(cov.Kind, "cdn-") || strings.HasPrefix(cov.Kind, "dcdn-") || strings.HasPrefix(cov.Kind, "esa-")) {
-			out.Coverage = append(out.Coverage, cov)
-		}
+	return edgeIndex{g, children, incoming, lbs}
+}
+
+func matchesEdgeResource(r Resource, host string) bool {
+	switch r.Ref.Kind {
+	case "cdn-domain", "dcdn-domain", "esa-record":
+	default:
+		return false
 	}
-	for _, r := range s.Resources {
-		if r.Ref.Account != account {
-			continue
+	name := r.Ref.ID
+	if r.Ref.Kind == "esa-record" {
+		if r.Fields["Proxied"] == false {
+			return false
 		}
-		switch r.Ref.Kind {
-		case "cdn-domain", "dcdn-domain", "esa-record":
-		default:
-			continue
-		}
-		name := r.Ref.ID
-		if r.Ref.Kind == "esa-record" {
-			if r.Fields["Proxied"] == false {
+		name = fieldString(r.Fields["RecordName"])
+	}
+	return matchEdgeHost(name, host)
+}
+
+func (i edgeIndex) entry(r Resource, host, path string) EdgeEntry {
+	result := EdgeEntry{Ref: r.Ref, Status: r.State, CNAME: fieldString(r.Fields["Cname"]), Limitations: []string{"DNS propagation, actual edge TLS and origin traffic require separate observations."}}
+	if r.Ref.Kind == "esa-record" {
+		i.esaEntry(&result, r, host, path)
+	} else {
+		i.cdnEntry(&result, r, path)
+	}
+	for n, o := range result.Origins {
+		for _, lb := range i.loadBalancers {
+			if o.Address == "" {
 				continue
 			}
-			name = fieldString(r.Fields["RecordName"])
+			if strings.EqualFold(canonHostname(o.Address), canonHostname(fieldString(lb.Fields["DNSName"]))) || o.Address == fieldString(lb.Fields["Address"]) {
+				result.Origins[n].LoadBalancers = append(result.Origins[n].LoadBalancers, lb.Ref)
+			}
 		}
-		if !matchEdgeHost(name, host) {
+		sortRefs(result.Origins[n].LoadBalancers)
+		for _, lb := range result.Origins[n].LoadBalancers {
+			result.Origins[n].Listeners = append(result.Origins[n].Listeners, originListeners(i.graph, i.incoming, lb, o.Port)...)
+		}
+	}
+	sortRefs(result.Certificates)
+	sortRefs(result.Settings)
+	slices.SortFunc(result.Rules, func(a, b EdgeRuleEvidence) int { return strings.Compare(a.Ref.Key(), b.Ref.Key()) })
+	return result
+}
+
+func (i edgeIndex) esaEntry(result *EdgeEntry, r Resource, host, path string) {
+	result.CNAME = fieldString(r.Fields["RecordCname"])
+	for _, rel := range i.graph.outgoing[r.Ref] {
+		if rel.Kind != "belongs-to" || rel.To.Kind != "esa-site" {
 			continue
 		}
-		result := EdgeEntry{Ref: r.Ref, Status: r.State, CNAME: fieldString(r.Fields["Cname"]), Limitations: []string{"DNS propagation, actual edge TLS and origin traffic require separate observations."}}
-		settings := map[string]string{}
-		uncertain := map[string]bool{}
-		switch r.Ref.Kind {
-		case "esa-record":
-			result.CNAME = fieldString(r.Fields["RecordCname"])
-			for _, rel := range g.outgoing[r.Ref] {
-				if rel.Kind != "belongs-to" || rel.To.Kind != "esa-site" {
-					continue
-				}
-				for _, entry := range children[rel.To] {
-					switch entry.Ref.Kind {
-					case "esa-origin-rule", "esa-cache-rule":
-						result.Settings = append(result.Settings, entry.Ref)
-						rule := EdgeRuleEvidence{Ref: entry.Ref, Applicability: esaRuleMatch(entry, host, out.Path), Sequence: fieldString(entry.Fields["Sequence"]), SiteVersion: fieldString(entry.Fields["SiteVersion"])}
-						if entry.Ref.Kind == "esa-origin-rule" {
-							rule.Origin = &OriginOverride{HTTPHost: fq(entry, "OriginHost"), TLSSNI: fq(entry, "OriginSni"), Scheme: fq(entry, "OriginScheme"), HTTPPort: fq(entry, "OriginHttpPort"), HTTPSPort: fq(entry, "OriginHttpsPort"), DNSRecord: fq(entry, "DnsRecord")}
-						}
-						result.Rules = append(result.Rules, rule)
-					case "esa-certificate":
-						for _, n := range append(edgeNames(entry.Fields["SAN"]), fieldString(entry.Fields["CommonName"])) {
-							if matchCertHostname(n, host) {
-								result.Certificates = append(result.Certificates, entry.Ref)
-								break
-							}
-						}
-					}
-				}
-			}
-			if addr := fieldString(r.Fields["Origin"]); addr != "" {
-				result.Origins = append(result.Origins, EdgeOrigin{Address: addr})
-			}
-			result.Limitations = append(result.Limitations, "Site rules and origin pools may select a different origin for this request.")
-		default:
-			for _, entry := range children[r.Ref] {
-				switch entry.Ref.Kind {
-				case "cdn-certificate-binding", "dcdn-certificate-binding":
-					result.Certificates = append(result.Certificates, entry.Ref)
-				case "cdn-config", "dcdn-config":
-					result.Settings = append(result.Settings, entry.Ref)
-					a, _ := entry.Fields["FunctionArgs"].(map[string]any)
-					state := entry.State
-					if state == "" {
-						state = fq(entry, "Status")
-					}
-					rule := EdgeRuleEvidence{Ref: entry.Ref, Applicability: "matches", DeploymentStatus: state, ConditionID: fq(entry, "ParentId")}
-					conditional := rule.ConditionID != "" && rule.ConditionID != "0"
-					switch entry.Name {
-					case "path_based_ttl_set", "filetype_based_ttl_set":
-						rule.Applicability = cdnCacheMatch(entry.Name, a, out.Path)
-						rule.Sequence = fieldString(a["weight"])
-					case "forward_scheme", "set_req_host_header", "https_origin_sni":
-						key := map[string]string{"forward_scheme": "scheme_origin", "set_req_host_header": "domain_name", "https_origin_sni": "https_origin_sni"}[entry.Name]
-						value := fieldString(a[key])
-						if entry.Name == "forward_scheme" && !strings.EqualFold(fieldString(a["enable"]), "on") {
-							value = ""
-						}
-						if previous, ok := settings[entry.Name]; ok && previous != value {
-							uncertain[entry.Name] = true
-						}
-						if !strings.EqualFold(state, "success") || conditional {
-							uncertain[entry.Name] = true
-						}
-						settings[entry.Name] = value
-					default:
-						continue
-					}
-					if !strings.EqualFold(state, "success") || conditional && rule.Applicability != "no_match" {
-						rule.Applicability = "unknown"
-					}
-					result.Rules = append(result.Rules, rule)
-				}
-			}
-			for _, name := range []string{"forward_scheme", "set_req_host_header", "https_origin_sni"} {
-				if uncertain[name] {
-					delete(settings, name)
-					result.Limitations = append(result.Limitations, name+" depends on a request condition, deployment state or conflicting configuration.")
-				}
-			}
-			for _, item := range edgeList(r.Fields["Sources"]) {
-				result.Origins = append(result.Origins, EdgeOrigin{Address: fieldString(item["Content"]), Port: fieldString(item["Port"]), Priority: fieldString(item["Priority"]), Weight: fieldString(item["Weight"]), Protocol: settings["forward_scheme"], Host: settings["set_req_host_header"], SNI: settings["https_origin_sni"]})
-			}
+		for _, entry := range i.children[rel.To] {
+			addESASiteEvidence(result, entry, host, path)
 		}
-		for i, o := range result.Origins {
-			for _, lb := range lbs {
-				if o.Address == "" {
-					continue
-				}
-				if strings.EqualFold(canonHostname(o.Address), canonHostname(fieldString(lb.Fields["DNSName"]))) || o.Address == fieldString(lb.Fields["Address"]) {
-					result.Origins[i].LoadBalancers = append(result.Origins[i].LoadBalancers, lb.Ref)
-				}
-			}
-			sortRefs(result.Origins[i].LoadBalancers)
-			for _, lb := range result.Origins[i].LoadBalancers {
-				result.Origins[i].Listeners = append(result.Origins[i].Listeners, originListeners(g, incoming, lb, o.Port)...)
-			}
-		}
-		sortRefs(result.Certificates)
-		sortRefs(result.Settings)
-		slices.SortFunc(result.Rules, func(a, b EdgeRuleEvidence) int { return strings.Compare(a.Ref.Key(), b.Ref.Key()) })
-		out.Entries = append(out.Entries, result)
 	}
-	slices.SortFunc(out.Entries, func(a, b EdgeEntry) int { return strings.Compare(a.Ref.Key(), b.Ref.Key()) })
-	return out
+	if addr := fieldString(r.Fields["Origin"]); addr != "" {
+		result.Origins = append(result.Origins, EdgeOrigin{Address: addr})
+	}
+	result.Limitations = append(result.Limitations, "Site rules and origin pools may select a different origin for this request.")
+}
+
+func addESASiteEvidence(result *EdgeEntry, entry Resource, host, path string) {
+	switch entry.Ref.Kind {
+	case "esa-origin-rule", "esa-cache-rule":
+		result.Settings = append(result.Settings, entry.Ref)
+		rule := EdgeRuleEvidence{Ref: entry.Ref, Applicability: esaRuleMatch(entry, host, path), Sequence: fieldString(entry.Fields["Sequence"]), SiteVersion: fieldString(entry.Fields["SiteVersion"])}
+		if entry.Ref.Kind == "esa-origin-rule" {
+			rule.Origin = &OriginOverride{HTTPHost: fq(entry, "OriginHost"), TLSSNI: fq(entry, "OriginSni"), Scheme: fq(entry, "OriginScheme"), HTTPPort: fq(entry, "OriginHttpPort"), HTTPSPort: fq(entry, "OriginHttpsPort"), DNSRecord: fq(entry, "DnsRecord")}
+		}
+		result.Rules = append(result.Rules, rule)
+	case "esa-certificate":
+		for _, n := range append(edgeNames(entry.Fields["SAN"]), fieldString(entry.Fields["CommonName"])) {
+			if matchCertHostname(n, host) {
+				result.Certificates = append(result.Certificates, entry.Ref)
+				break
+			}
+		}
+	}
+}
+
+func (i edgeIndex) cdnEntry(result *EdgeEntry, r Resource, path string) {
+	settings := map[string]string{}
+	uncertain := map[string]bool{}
+	for _, entry := range i.children[r.Ref] {
+		switch entry.Ref.Kind {
+		case "cdn-certificate-binding", "dcdn-certificate-binding":
+			result.Certificates = append(result.Certificates, entry.Ref)
+		case "cdn-config", "dcdn-config":
+			result.Settings = append(result.Settings, entry.Ref)
+			addCDNRule(result, entry, path, settings, uncertain)
+		}
+	}
+	for _, name := range []string{"forward_scheme", "set_req_host_header", "https_origin_sni"} {
+		if uncertain[name] {
+			delete(settings, name)
+			result.Limitations = append(result.Limitations, name+" depends on a request condition, deployment state or conflicting configuration.")
+		}
+	}
+	for _, item := range edgeList(r.Fields["Sources"]) {
+		result.Origins = append(result.Origins, EdgeOrigin{Address: fieldString(item["Content"]), Port: fieldString(item["Port"]), Priority: fieldString(item["Priority"]), Weight: fieldString(item["Weight"]), Protocol: settings["forward_scheme"], Host: settings["set_req_host_header"], SNI: settings["https_origin_sni"]})
+	}
+}
+
+func addCDNRule(result *EdgeEntry, entry Resource, path string, settings map[string]string, uncertain map[string]bool) {
+	a, _ := entry.Fields["FunctionArgs"].(map[string]any)
+	state := entry.State
+	if state == "" {
+		state = fq(entry, "Status")
+	}
+	rule := EdgeRuleEvidence{Ref: entry.Ref, Applicability: "matches", DeploymentStatus: state, ConditionID: fq(entry, "ParentId")}
+	conditional := rule.ConditionID != "" && rule.ConditionID != "0"
+	switch entry.Name {
+	case "path_based_ttl_set", "filetype_based_ttl_set":
+		rule.Applicability = cdnCacheMatch(entry.Name, a, path)
+		rule.Sequence = fieldString(a["weight"])
+	case "forward_scheme", "set_req_host_header", "https_origin_sni":
+		key := map[string]string{"forward_scheme": "scheme_origin", "set_req_host_header": "domain_name", "https_origin_sni": "https_origin_sni"}[entry.Name]
+		value := fieldString(a[key])
+		if entry.Name == "forward_scheme" && !strings.EqualFold(fieldString(a["enable"]), "on") {
+			value = ""
+		}
+		if previous, ok := settings[entry.Name]; ok && previous != value {
+			uncertain[entry.Name] = true
+		}
+		if !strings.EqualFold(state, "success") || conditional {
+			uncertain[entry.Name] = true
+		}
+		settings[entry.Name] = value
+	default:
+		return
+	}
+	if !strings.EqualFold(state, "success") || conditional && rule.Applicability != "no_match" {
+		rule.Applicability = "unknown"
+	}
+	result.Rules = append(result.Rules, rule)
 }
 func sortRefs(refs []ResourceRef) {
 	slices.SortFunc(refs, func(a, b ResourceRef) int { return strings.Compare(a.Key(), b.Key()) })

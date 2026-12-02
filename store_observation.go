@@ -20,6 +20,7 @@ type RuntimeObservation struct {
 	Metrics *MetricEvidence `json:"metrics,omitempty"`
 }
 
+// ObservationSummary identifies an individual runtime measurement and its outcome.
 type ObservationSummary struct {
 	ID         string       `json:"id,omitempty"`
 	Kind       string       `json:"kind"`
@@ -29,17 +30,21 @@ type ObservationSummary struct {
 	ObservedAt time.Time    `json:"observed_at"`
 }
 
+// TLSObservation binds a TLS probe result to its target and expected fingerprint.
 type TLSObservation struct {
 	Probe          TLSProbe  `json:"probe"`
 	Result         TLSResult `json:"result"`
 	ExpectedSHA256 string    `json:"expected_sha256,omitempty"`
 }
+
+// DNSObservation records the expected and observed canonical names for a DNS lookup.
 type DNSObservation struct {
 	Name          string `json:"name"`
 	Expected      string `json:"expected"`
 	CanonicalName string `json:"canonical_name"`
 }
 
+// MetricPoint holds a metric value and its time or aggregation context.
 type MetricPoint struct {
 	At        time.Time   `json:"at,omitzero"`
 	Field     string      `json:"field"`
@@ -47,6 +52,8 @@ type MetricPoint struct {
 	HTTPCode  string      `json:"http_code,omitempty"`
 	Statistic string      `json:"statistic,omitempty"`
 }
+
+// MetricEvidence contains native samples collected for a resource during a requested window.
 type MetricEvidence struct {
 	Resource        ResourceRef   `json:"resource"`
 	Name            string        `json:"name"`
@@ -59,6 +66,7 @@ type MetricEvidence struct {
 	Incomplete      bool          `json:"incomplete,omitempty"`
 }
 
+// ObservationFilter selects stored runtime measurements by identity, target, and page.
 type ObservationFilter struct {
 	Kind, Target    string
 	Account, Region string
@@ -90,95 +98,19 @@ func publicName(value string) bool {
 func measurementSummary(o *RuntimeObservation) error {
 	at := o.ObservedAt.UTC()
 	o.ObservationSummary = ObservationSummary{ObservedAt: at}
+	var err error
 	switch {
 	case o.TLS != nil && o.DNS == nil && o.Metrics == nil:
-		t := *o.TLS
-		t.Probe.Address = strings.TrimSpace(t.Probe.Address)
-		t.Probe.ServerName = strings.TrimSpace(t.Probe.ServerName)
-		r := t.Result
-		if !publicName(r.ServerName) || !publicName(t.Probe.Address) || !strings.EqualFold(dnsTarget(t.Probe.ServerName), dnsTarget(r.ServerName)) || r.ObservedAt.IsZero() {
-			return errors.New("TLS observation requires a named endpoint and time")
-		}
-		if t.Probe.Port == 0 {
-			t.Probe.Port = 443
-		}
-		if t.Probe.Port < 1 || t.Probe.Port > 65535 {
-			return errors.New("invalid TLS port")
-		}
-		if r.Verified || r.Peer != "" {
-			if _, err := netip.ParseAddrPort(r.Peer); err != nil {
-				return errors.New("invalid TLS peer address")
-			}
-		}
-		var err error
-		t.Result.TrustBundleSHA256, err = NormalizeFingerprint(r.TrustBundleSHA256)
-		if err != nil {
-			return errors.New("invalid TLS trust-bundle fingerprint")
-		}
-		t.ExpectedSHA256, err = NormalizeFingerprint(t.ExpectedSHA256)
-		if err != nil {
-			return err
-		}
-		o.Kind, o.Target, o.ObservedAt = "tls", dnsTarget(r.ServerName), r.ObservedAt.UTC()
-		if r.Verified {
-			if r.Failure != "" {
-				return errors.New("verified certificate has a failure code")
-			}
-			for _, n := range r.DNSNames {
-				if !publicName(n) {
-					return errors.New("invalid certificate DNS name")
-				}
-			}
-			t.Result.Fingerprint, err = NormalizeFingerprint(r.Fingerprint)
-			if err != nil || t.Result.Fingerprint == "" {
-				return errors.New("missing or invalid observed SHA-256 fingerprint")
-			}
-			o.Status = "verified"
-			if t.ExpectedSHA256 != "" && t.ExpectedSHA256 != t.Result.Fingerprint {
-				o.Status = "fingerprint_mismatch"
-			}
-		} else {
-			if !r.Failure.valid() || r.Fingerprint != "" || len(r.DNSNames) > 0 || !r.NotAfter.IsZero() {
-				return errors.New("failed TLS probe requires a public failure category and no certificate material")
-			}
-			o.Status = "failed"
-		}
-		o.TLS = &t
+		err = summarizeTLS(o)
 	case o.DNS != nil && o.TLS == nil && o.Metrics == nil:
-		d := o.DNS
-		if !publicName(d.Name) || !publicName(d.Expected) || !publicName(d.CanonicalName) {
-			return errors.New("DNS observation requires public domain names")
-		}
-		o.Kind, o.Target, o.Status = "dns", dnsTarget(d.Name), "matched"
-		if dnsTarget(d.Expected) != dnsTarget(d.CanonicalName) {
-			o.Status = "unconfirmed"
-		}
+		err = summarizeDNS(o)
 	case o.Metrics != nil && o.TLS == nil && o.DNS == nil:
-		m := o.Metrics
-		if err := requireRef(m.Resource); err != nil {
-			return err
-		}
-		if !m.Start.Before(m.End) || m.Start.IsZero() || !publicName(m.Method) {
-			return errors.New("metric observation requires a method, metric and time window")
-		}
-		for field := range strings.SplitSeq(m.Name, ",") {
-			if !publicName(field) {
-				return errors.New("invalid metric name")
-			}
-		}
-		for _, p := range m.Points {
-			if !publicName(p.Field) || p.Value == "" || (p.Statistic != "" && !publicName(p.Statistic)) || (p.HTTPCode != "" && !publicName(p.HTTPCode)) || (p.At.IsZero() && p.Statistic == "") {
-				return errors.New("invalid metric sample")
-			}
-		}
-		o.Kind, o.Target, o.Resource, o.Status = "metrics", m.Resource.ID, &m.Resource, "observed"
-		if m.Incomplete {
-			o.Status = "partial"
-		} else if len(m.Points) == 0 {
-			o.Status = "no_samples"
-		}
+		err = summarizeMetrics(o)
 	default:
 		return errors.New("specify exactly one TLS, DNS or metric measurement")
+	}
+	if err != nil {
+		return err
 	}
 	if o.ObservedAt.IsZero() {
 		return errors.New("observation time is required")
@@ -208,6 +140,7 @@ func (s *Store) RecordObservation(ctx context.Context, o RuntimeObservation) (Ru
 	return o, err
 }
 
+// GetObservation loads a runtime measurement and its typed public evidence.
 func (s *Store) GetObservation(ctx context.Context, id string) (RuntimeObservation, error) {
 	var b []byte
 	var o RuntimeObservation
@@ -288,4 +221,99 @@ func (s *Store) ListObservations(ctx context.Context, f ObservationFilter) ([]Ob
 		out = append(out, item)
 	}
 	return out, rows.Err()
+}
+
+func summarizeTLS(o *RuntimeObservation) error {
+	t := *o.TLS
+	t.Probe.Address = strings.TrimSpace(t.Probe.Address)
+	t.Probe.ServerName = strings.TrimSpace(t.Probe.ServerName)
+	r := t.Result
+	if !publicName(r.ServerName) || !publicName(t.Probe.Address) || !strings.EqualFold(dnsTarget(t.Probe.ServerName), dnsTarget(r.ServerName)) || r.ObservedAt.IsZero() {
+		return errors.New("TLS observation requires a named endpoint and time")
+	}
+	if t.Probe.Port == 0 {
+		t.Probe.Port = 443
+	}
+	if t.Probe.Port < 1 || t.Probe.Port > 65535 {
+		return errors.New("invalid TLS port")
+	}
+	if r.Verified || r.Peer != "" {
+		if _, err := netip.ParseAddrPort(r.Peer); err != nil {
+			return errors.New("invalid TLS peer address")
+		}
+	}
+	var err error
+	t.Result.TrustBundleSHA256, err = NormalizeFingerprint(r.TrustBundleSHA256)
+	if err != nil {
+		return errors.New("invalid TLS trust-bundle fingerprint")
+	}
+	t.ExpectedSHA256, err = NormalizeFingerprint(t.ExpectedSHA256)
+	if err != nil {
+		return err
+	}
+	o.Kind, o.Target, o.ObservedAt = "tls", dnsTarget(r.ServerName), r.ObservedAt.UTC()
+	if r.Verified {
+		if r.Failure != "" {
+			return errors.New("verified certificate has a failure code")
+		}
+		for _, n := range r.DNSNames {
+			if !publicName(n) {
+				return errors.New("invalid certificate DNS name")
+			}
+		}
+		t.Result.Fingerprint, err = NormalizeFingerprint(r.Fingerprint)
+		if err != nil || t.Result.Fingerprint == "" {
+			return errors.New("missing or invalid observed SHA-256 fingerprint")
+		}
+		o.Status = "verified"
+		if t.ExpectedSHA256 != "" && t.ExpectedSHA256 != t.Result.Fingerprint {
+			o.Status = "fingerprint_mismatch"
+		}
+	} else {
+		if !r.Failure.valid() || r.Fingerprint != "" || len(r.DNSNames) > 0 || !r.NotAfter.IsZero() {
+			return errors.New("failed TLS probe requires a public failure category and no certificate material")
+		}
+		o.Status = "failed"
+	}
+	o.TLS = &t
+	return nil
+}
+
+func summarizeDNS(o *RuntimeObservation) error {
+	d := o.DNS
+	if !publicName(d.Name) || !publicName(d.Expected) || !publicName(d.CanonicalName) {
+		return errors.New("DNS observation requires public domain names")
+	}
+	o.Kind, o.Target, o.Status = "dns", dnsTarget(d.Name), "matched"
+	if dnsTarget(d.Expected) != dnsTarget(d.CanonicalName) {
+		o.Status = "unconfirmed"
+	}
+	return nil
+}
+
+func summarizeMetrics(o *RuntimeObservation) error {
+	m := o.Metrics
+	if err := requireRef(m.Resource); err != nil {
+		return err
+	}
+	if !m.Start.Before(m.End) || m.Start.IsZero() || !publicName(m.Method) {
+		return errors.New("metric observation requires a method, metric and time window")
+	}
+	for field := range strings.SplitSeq(m.Name, ",") {
+		if !publicName(field) {
+			return errors.New("invalid metric name")
+		}
+	}
+	for _, p := range m.Points {
+		if !publicName(p.Field) || p.Value == "" || (p.Statistic != "" && !publicName(p.Statistic)) || (p.HTTPCode != "" && !publicName(p.HTTPCode)) || (p.At.IsZero() && p.Statistic == "") {
+			return errors.New("invalid metric sample")
+		}
+	}
+	o.Kind, o.Target, o.Resource, o.Status = "metrics", m.Resource.ID, &m.Resource, "observed"
+	if m.Incomplete {
+		o.Status = "partial"
+	} else if len(m.Points) == 0 {
+		o.Status = "no_samples"
+	}
+	return nil
 }

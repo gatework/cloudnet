@@ -82,19 +82,19 @@ func TestWorkflowRestartsFromVerifiedCloudOutput(t *testing.T) {
 	if err = Restore(t.Context(), backup, restored); err != nil {
 		t.Fatal(err)
 	}
-	copy, err := Open(restored)
+	replica, err := Open(restored)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer copy.Close()
-	if _, err = copy.ResumeWorkflow(t.Context(), w.ID, d); !errors.Is(err, ErrRejected) {
+	defer replica.Close()
+	if _, err = replica.ResumeWorkflow(t.Context(), w.ID, d); !errors.Is(err, ErrRejected) {
 		t.Fatal(err)
 	}
-	p, err := copy.GetPlan(t.Context(), r.Steps[0].PlanID)
+	p, err := replica.GetPlan(t.Context(), r.Steps[0].PlanID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = copy.Apply(t.Context(), p.ID, p.Digest, d); !errors.Is(err, ErrRejected) {
+	if _, err = replica.Apply(t.Context(), p.ID, p.Digest, d); !errors.Is(err, ErrRejected) {
 		t.Fatal(err)
 	}
 }

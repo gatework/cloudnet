@@ -8,15 +8,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	cn "github.com/gatework/cloudnet"
 	"github.com/gatework/cloudnet/providers/aliyun"
-	"github.com/spf13/cobra"
 )
 
 func TestObservationsOfflineResults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
 	app := &application{db: path, jsonOutput: true}
-	if err := app.dbOpen(); err != nil {
+	if err := app.dbOpen(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer

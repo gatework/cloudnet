@@ -10,6 +10,7 @@ import (
 	cn "github.com/gatework/cloudnet"
 )
 
+// MetricReport holds the native edge metric response for one resource and observation window.
 type MetricReport struct {
 	Target cn.ResourceRef `json:"target"`
 	Metric string         `json:"metric"`

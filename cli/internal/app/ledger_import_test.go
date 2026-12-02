@@ -172,16 +172,16 @@ func TestRegistrationExportImportPreservesScopedRowsAndIdentifiers(t *testing.T)
 	doc := save("ledger.json", report)
 	call(0, dest, "ledger", "import", "--file", doc, "--apply")
 	call(0, dest, "ledger", "import", "--file", doc, "--apply")
-	copy, err := cn.Open(dest)
+	destination, err := cn.Open(dest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer copy.Close()
-	h, err := copy.AssignmentHistory(t.Context(), addr)
+	defer destination.Close()
+	h, err := destination.AssignmentHistory(t.Context(), addr)
 	if err != nil || len(h) != 1 || h[0].Assignment.Service != "007" || h[0].Assignment.Actor != "admin" || len(h[0].Assignment.Contacts) != 1 {
 		t.Fatal(h, err)
 	}
-	h, err = copy.AssignmentHistory(t.Context(), unowned)
+	h, err = destination.AssignmentHistory(t.Context(), unowned)
 	if err != nil || len(h) != 0 {
 		t.Fatal(h, err)
 	}

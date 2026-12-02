@@ -15,6 +15,7 @@ import (
 	nlb "github.com/alibabacloud-go/nlb-20220430/v4/client"
 	slb "github.com/alibabacloud-go/slb-20140515/v4/client"
 	vpc "github.com/alibabacloud-go/vpc-20160428/v7/client"
+
 	cn "github.com/gatework/cloudnet"
 )
 
@@ -29,7 +30,7 @@ func sdkField(t reflect.Type, path string) reflect.Type {
 	if path == "." || path == "" {
 		return t
 	}
-	for _, key := range strings.Split(path, ".") {
+	for key := range strings.SplitSeq(path, ".") {
 		if t == nil || t.Kind() != reflect.Struct {
 			return nil
 		}
@@ -211,17 +212,19 @@ func contractValue(typ reflect.Type) any {
 	for typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()
 	}
-	switch typ.Kind() {
-	case reflect.Slice:
+	switch v := reflect.Zero(typ); {
+	case v.CanInt() || v.CanUint() || v.CanFloat():
+		return 1
+	case v.Kind() == reflect.Slice:
 		return []any{contractValue(typ.Elem())}
-	case reflect.String:
+	case v.Kind() == reflect.String:
 		return "sample"
-	case reflect.Bool:
+	case v.Kind() == reflect.Bool:
 		return true
-	case reflect.Struct, reflect.Map:
+	case v.Kind() == reflect.Struct || v.Kind() == reflect.Map:
 		return map[string]any{}
 	}
-	return 1
+	panic("unsupported SDK request type " + typ.String())
 }
 
 func TestConditionalWriteParameters(t *testing.T) {

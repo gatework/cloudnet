@@ -14,11 +14,14 @@ type Capability struct {
 	Actions    []ActionInfo `json:"actions"`
 }
 
+// CapabilityEvidence identifies the tests and cloud verification supporting an action.
 type CapabilityEvidence struct {
 	ContractTest string `json:"sdk_contract_test"`
 	ReplayTest   string `json:"focused_replay_test,omitempty"`
 	Live         string `json:"live_account_verification"`
 }
+
+// ActionInfo describes a native write, its inputs, and its readback contract.
 type ActionInfo struct {
 	Evidence CapabilityEvidence `json:"validation"`
 
@@ -34,6 +37,7 @@ type ActionInfo struct {
 	ResultIdentifier   string            `json:"result_identifier,omitempty"`
 }
 
+// APIAccess records one native API and its published permissions and required inputs.
 type APIAccess struct {
 	RequiredParameters  []string `json:"required_parameters,omitempty"`
 	Product             string   `json:"product"`
@@ -51,6 +55,7 @@ type Discovery interface {
 	Discover(ctx context.Context, owner string, regions, kinds []string) (Snapshot, error)
 }
 
+// CapabilityCatalog lists the resource and action contracts supported by a provider.
 type CapabilityCatalog interface {
 	Capabilities() []Capability
 }

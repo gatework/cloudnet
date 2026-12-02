@@ -13,8 +13,9 @@ import (
 	"slices"
 	"strings"
 
-	cn "github.com/gatework/cloudnet"
 	"github.com/spf13/cobra"
+
+	cn "github.com/gatework/cloudnet"
 )
 
 func readAssignments(file string) ([]cn.AssignmentPatch, error) {
@@ -39,23 +40,8 @@ func readAssignments(file string) ([]cn.AssignmentPatch, error) {
 	if e != nil {
 		return nil, e
 	}
-	seen := map[string]bool{}
-	for _, h := range header {
-		if !slices.Contains(ledgerHeader, h) {
-			return nil, fmt.Errorf("unknown CSV column %q", h)
-		}
-		if seen[h] {
-			return nil, fmt.Errorf("duplicate CSV column %q", h)
-		}
-		seen[h] = true
-	}
-	if !seen["account"] && !seen["project"] {
-		return nil, errors.New("missing CSV account or project column")
-	}
-	for _, h := range []string{"kind", "id"} {
-		if !seen[h] {
-			return nil, fmt.Errorf("missing CSV column %s", h)
-		}
+	if err := validateCSVHeader(header); err != nil {
+		return nil, err
 	}
 	var result []cn.AssignmentPatch
 	refs := map[cn.ResourceRef]bool{}
@@ -67,49 +53,9 @@ func readAssignments(file string) ([]cn.AssignmentPatch, error) {
 		if e != nil {
 			return nil, e
 		}
-		x := cn.AssignmentPatch{Ref: cn.ResourceRef{Provider: "aliyun"}, Fields: map[string]any{}}
-		for i, k := range header {
-			v := csvDecode(values[i])
-			switch k {
-			case "provider":
-				if v != "" {
-					x.Ref.Provider = v
-				}
-			case "partition":
-				x.Ref.Partition = v
-			case "project":
-				x.Ref.Project = v
-			case "zone":
-				x.Ref.Zone = v
-			case "account":
-				x.Ref.Account = v
-			case "region":
-				x.Ref.Region = v
-			case "kind":
-				x.Ref.Kind = v
-			case "id":
-				x.Ref.ID = v
-			case "name", "presence", "coverage", "observed_at", "first_observed_at", "observed_snapshot_id", "snapshot", "attribution": // cloud facts in exported spreadsheets
-			case "services", "contacts":
-				if v != "" {
-					if strings.HasPrefix(strings.TrimSpace(v), "[") {
-						var items []string
-						if e := json.Unmarshal([]byte(v), &items); e != nil {
-							return nil, fmt.Errorf("invalid CSV %s list: %w", k, e)
-						}
-						x.Fields[k] = items
-					} else {
-						x.Fields[k] = strings.Split(v, ",")
-					}
-				}
-			default:
-				if v != "" {
-					x.Fields[k] = v
-				}
-			}
-		}
-		if x.Ref.ID == "" || x.Ref.Kind == "" || x.Ref.Account == "" && (x.Ref.Provider == "aliyun" || x.Ref.Project == "") {
-			return nil, errors.New("CSV row lacks scoped resource identity")
+		x, e := assignmentCSVRow(header, values)
+		if e != nil {
+			return nil, e
 		}
 		if refs[x.Ref] {
 			return nil, fmt.Errorf("duplicate CSV resource %s", x.Ref.ID)
@@ -169,30 +115,18 @@ func assignmentDocument(doc json.RawMessage) ([]cn.AssignmentPatch, error) {
 	}
 	out := make([]cn.AssignmentPatch, 0, len(raw))
 	for i, row := range raw {
-		values := map[string]any{}
-		dec := json.NewDecoder(bytes.NewReader(row))
-		dec.UseNumber()
-		if err := dec.Decode(&values); err != nil {
-			return nil, err
-		}
-		b, err := json.Marshal(values["ref"])
+		patch, err := assignmentFields(row)
 		if err != nil {
 			return nil, err
 		}
-		dec = json.NewDecoder(bytes.NewReader(b))
-		dec.DisallowUnknownFields()
-		var ref cn.ResourceRef
-		if err := dec.Decode(&ref); err != nil {
-			return nil, err
-		}
-		if refs != nil && ref != refs[i] {
+
+		if refs != nil && patch.Ref != refs[i] {
 			return nil, errors.New("exported assignment identity differs from resource identity")
 		}
-		delete(values, "ref")
-		if refs != nil && len(values) == 0 {
+		if refs != nil && len(patch.Fields) == 0 {
 			continue
 		}
-		out = append(out, cn.AssignmentPatch{Ref: ref, Fields: values})
+		out = append(out, patch)
 	}
 	return out, nil
 }
@@ -229,7 +163,7 @@ func (app *application) assignCmd() *cobra.Command {
 		if len(fields) == 0 {
 			return fmt.Errorf("%w: choose at least one assignment field", errUsage)
 		}
-		if e = app.dbOpen(); e != nil {
+		if e = app.dbOpen(c.Context()); e != nil {
 			return e
 		}
 		rows, e := app.store.PatchAssignments(c.Context(), []cn.AssignmentPatch{{Ref: ref, Fields: fields}}, true)
@@ -244,4 +178,96 @@ func (app *application) assignCmd() *cobra.Command {
 		values[k] = c.Flags().String(k, "", help)
 	}
 	return c
+}
+
+func validateCSVHeader(header []string) error {
+	seen := map[string]bool{}
+	for _, h := range header {
+		if !slices.Contains(ledgerHeader, h) {
+			return fmt.Errorf("unknown CSV column %q", h)
+		}
+		if seen[h] {
+			return fmt.Errorf("duplicate CSV column %q", h)
+		}
+		seen[h] = true
+	}
+	if !seen["account"] && !seen["project"] {
+		return errors.New("missing CSV account or project column")
+	}
+	for _, h := range []string{"kind", "id"} {
+		if !seen[h] {
+			return fmt.Errorf("missing CSV column %s", h)
+		}
+	}
+
+	return nil
+}
+
+func assignmentCSVRow(header, values []string) (cn.AssignmentPatch, error) {
+	x := cn.AssignmentPatch{Ref: cn.ResourceRef{Provider: "aliyun"}, Fields: map[string]any{}}
+	for i, k := range header {
+		v := csvDecode(values[i])
+		switch k {
+		case "provider":
+			if v != "" {
+				x.Ref.Provider = v
+			}
+		case "partition":
+			x.Ref.Partition = v
+		case "project":
+			x.Ref.Project = v
+		case "zone":
+			x.Ref.Zone = v
+		case "account":
+			x.Ref.Account = v
+		case "region":
+			x.Ref.Region = v
+		case "kind":
+			x.Ref.Kind = v
+		case "id":
+			x.Ref.ID = v
+		case "name", "presence", "coverage", "observed_at", "first_observed_at", "observed_snapshot_id", "snapshot", "attribution": // cloud facts in exported spreadsheets
+		case "services", "contacts":
+			if v != "" {
+				if strings.HasPrefix(strings.TrimSpace(v), "[") {
+					var items []string
+					if e := json.Unmarshal([]byte(v), &items); e != nil {
+						return x, fmt.Errorf("invalid CSV %s list: %w", k, e)
+					}
+					x.Fields[k] = items
+				} else {
+					x.Fields[k] = strings.Split(v, ",")
+				}
+			}
+		default:
+			if v != "" {
+				x.Fields[k] = v
+			}
+		}
+	}
+	if x.Ref.ID == "" || x.Ref.Kind == "" || x.Ref.Account == "" && (x.Ref.Provider == "aliyun" || x.Ref.Project == "") {
+		return x, errors.New("CSV row lacks scoped resource identity")
+	}
+	return x, nil
+}
+
+func assignmentFields(row json.RawMessage) (cn.AssignmentPatch, error) {
+	values := map[string]any{}
+	dec := json.NewDecoder(bytes.NewReader(row))
+	dec.UseNumber()
+	if err := dec.Decode(&values); err != nil {
+		return cn.AssignmentPatch{}, err
+	}
+	b, err := json.Marshal(values["ref"])
+	if err != nil {
+		return cn.AssignmentPatch{}, err
+	}
+	dec = json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	var ref cn.ResourceRef
+	if err := dec.Decode(&ref); err != nil {
+		return cn.AssignmentPatch{}, err
+	}
+	delete(values, "ref")
+	return cn.AssignmentPatch{Ref: ref, Fields: values}, nil
 }

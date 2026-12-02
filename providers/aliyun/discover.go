@@ -17,6 +17,7 @@ import (
 	cn "github.com/gatework/cloudnet"
 )
 
+// Provider discovers and operates on Aliyun resources through the product catalog.
 type Provider struct {
 	// ShareAccount resolves the credential owner for recipient-side certificate verification.
 	ShareAccount func(string) (*Provider, error)
@@ -25,6 +26,7 @@ type Provider struct {
 	byKind       map[string]Spec
 }
 
+// New builds a provider for the network and delivery catalogs.
 func New(c Caller) *Provider { return newProvider(c, append(networkSpecs(), deliverySpecs()...)) }
 func newProvider(c Caller, specs []Spec) *Provider {
 	p := &Provider{caller: c, specs: specs, byKind: make(map[string]Spec, len(specs))}
@@ -34,13 +36,17 @@ func newProvider(c Caller, specs []Spec) *Provider {
 	return p
 }
 
+// Capability describes the discovery and change operations exposed for a resource kind.
 type Capability = cn.Capability
+
+// ActionInfo describes a supported operation and its readback contract.
 type ActionInfo = cn.ActionInfo
 
 var _ cn.Discovery = (*Provider)(nil)
 var _ cn.CapabilityCatalog = (*Provider)(nil)
 var _ cn.ChangeDriver = (*Provider)(nil)
 
+// Capabilities returns resource kinds and operations supported by the catalog.
 func (p *Provider) Capabilities() []Capability {
 	out := make([]Capability, 0, len(p.specs))
 	for _, s := range p.specs {
@@ -52,6 +58,19 @@ func (p *Provider) Capabilities() []Capability {
 	}
 	return out
 }
+
+// Discover freezes observations and per-scope coverage, including failed reads.
+// Requested child kinds automatically include their required parent inventories.
+func (p *Provider) Discover(ctx context.Context, account string, regions, kinds []string) (cn.Snapshot, error) {
+	return p.discover(ctx, account, regions, regions, kinds, true)
+}
+
+// Inventory collects regional infrastructure and CAS repositories independently.
+// A region filter on the CLI may exclude all repositories or all workloads.
+func (p *Provider) Inventory(ctx context.Context, account string, regions, repositories, kinds []string) (cn.Snapshot, error) {
+	return p.discover(ctx, account, regions, repositories, kinds, false)
+}
+
 func at(m map[string]any, path string) any {
 	if path == "." {
 		return m
@@ -60,7 +79,7 @@ func at(m map[string]any, path string) any {
 		return nil
 	}
 	var v any = m
-	for _, k := range strings.Split(path, ".") {
+	for k := range strings.SplitSeq(path, ".") {
 		x, ok := v.(map[string]any)
 		if !ok {
 			return nil
@@ -88,9 +107,7 @@ func scalar(v any) string {
 }
 func clone(m map[string]any) map[string]any {
 	out := make(map[string]any, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
+	maps.Copy(out, m)
 	return out
 }
 func ids(raw map[string]any, path string) string {
@@ -180,133 +197,152 @@ func withDefault(s, d string) string {
 	}
 	return d
 }
-func (p *Provider) read(ctx context.Context, s Spec, account, region string, parent *cn.Resource, emit func(cn.Resource, []cn.Relation) error) error {
-	variants := s.Variants
-	if len(variants) == 0 {
-		variants = []map[string]any{nil}
+
+type emitObservation func(cn.Resource, []cn.Relation) error
+
+func discoveryParams(s Spec, region string, parent *cn.Resource, v map[string]any) map[string]any {
+	params := clone(s.Defaults)
+	maps.Copy(params, v)
+	if s.RegionParam != "" {
+		params[s.RegionParam] = region
 	}
-	for _, v := range variants {
-		params := clone(s.Defaults)
-		for k, x := range v {
-			params[k] = x
+	if parent != nil {
+		if s.ParentQuery != nil {
+			maps.Copy(params, s.ParentQuery(*parent))
+		} else if s.ParentParam != "" {
+			params[s.ParentParam] = parent.Ref.ID
 		}
-		if s.RegionParam != "" {
-			params[s.RegionParam] = region
+	}
+	return params
+}
+
+func pageItems(s Spec, body map[string]any) ([]any, error) {
+	var items []any
+	val := at(body, s.Items)
+	switch x := val.(type) {
+	case []any:
+		items = x
+	case map[string]any:
+		items = []any{x}
+	case nil:
+		total := scalar(at(body, withDefault(s.Total, "TotalCount")))
+		if total != "0" {
+			return nil, fmt.Errorf("%s response lacks %s collection", s.List, s.Items)
 		}
-		if parent != nil {
-			if s.ParentQuery != nil {
-				for k, x := range s.ParentQuery(*parent) {
-					params[k] = x
-				}
-			} else if s.ParentParam != "" {
-				params[s.ParentParam] = parent.Ref.ID
-			}
+	default:
+		return nil, fmt.Errorf("%s returned unexpected collection", s.List)
+	}
+	return items, nil
+}
+
+func (p *Provider) emitPage(s Spec, account, region string, parent *cn.Resource, items []any, seenRows map[cn.ResourceRef]bool, emit emitObservation) error {
+	for _, row := range items {
+		raw, ok := row.(map[string]any)
+		if !ok {
+			return fmt.Errorf("%s returned invalid row", s.List)
 		}
-		seen := map[string]bool{}
-		seenRows := map[cn.ResourceRef]bool{}
-		page := 1
-		count := 0
-		for {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if s.Page == "number" {
-				params[withDefault(s.PageParam, "PageNumber")] = page
-			}
-			if s.SizeParam != "" {
-				if _, ok := params[s.SizeParam]; !ok {
-					params[s.SizeParam] = 50
-				}
-			}
-			body, err := p.readPage(ctx, s, account, region, params)
-			if err != nil {
-				return err
-			}
-			var items []any
-			val := at(body, s.Items)
-			switch x := val.(type) {
-			case []any:
-				items = x
-			case map[string]any:
-				items = []any{x}
-			case nil:
-				total := scalar(at(body, withDefault(s.Total, "TotalCount")))
-				if total != "0" {
-					return fmt.Errorf("%s response lacks %s collection", s.List, s.Items)
-				}
-			default:
-				return fmt.Errorf("%s returned unexpected collection", s.List)
-			}
-			for _, row := range items {
-				raw, ok := row.(map[string]any)
-				if !ok {
-					return fmt.Errorf("%s returned invalid row", s.List)
-				}
-				r, rels, e := p.project(s, account, region, parent, raw)
-				if e != nil {
-					return e
-				}
-				if seenRows[r.Ref] {
-					return fmt.Errorf("%s repeated row identity %s within a paginated enumeration", s.List, r.Ref.ID)
-				}
-				seenRows[r.Ref] = true
-				if e = emit(r, rels); e != nil {
-					return e
-				}
-			}
-			count += len(items)
-			switch s.Page {
-			case "token":
-				next := scalar(at(body, withDefault(s.Next, "NextToken")))
-				if next == "" {
-					break
-				}
-				if seen[next] {
-					return errors.New("repeated pagination token")
-				}
-				seen[next] = true
-				params[withDefault(s.PageParam, "NextToken")] = next
-				continue
-			case "number":
-				total, err := strconv.Atoi(scalar(at(body, withDefault(s.Total, "TotalCount"))))
-				if err != nil {
-					return fmt.Errorf("%s response lacks pagination total", s.List)
-				}
-				if total < 0 || count > total {
-					return fmt.Errorf("%s inconsistent pagination total", s.List)
-				}
-				if count == total {
-					break
-				}
-				if len(items) == 0 {
-					return errors.New("incomplete numbered pages")
-				}
-				page++
-				continue
-			}
-			break
+		r, rels, e := p.project(s, account, region, parent, raw)
+		if e != nil {
+			return e
+		}
+		if seenRows[r.Ref] {
+			return fmt.Errorf("%s repeated row identity %s within a paginated enumeration", s.List, r.Ref.ID)
+		}
+		seenRows[r.Ref] = true
+		if e = emit(r, rels); e != nil {
+			return e
 		}
 	}
 	return nil
 }
 
-// Discover freezes observations and per-scope coverage, including failed reads.
-// Requested child kinds automatically include their required parent inventories.
-func (p *Provider) Discover(ctx context.Context, account string, regions, kinds []string) (cn.Snapshot, error) {
-	return p.discover(ctx, account, regions, regions, kinds, true)
+type inventoryPage struct {
+	number int
+	count  int
+	tokens map[string]bool
 }
 
-// Inventory collects regional infrastructure and CAS repositories independently.
-// A region filter on the CLI may exclude all repositories or all workloads.
-func (p *Provider) Inventory(ctx context.Context, account string, regions, repositories, kinds []string) (cn.Snapshot, error) {
-	return p.discover(ctx, account, regions, repositories, kinds, false)
-}
-
-func (p *Provider) discover(ctx context.Context, account string, regions, repositories, kinds []string, requireRegions bool) (cn.Snapshot, error) {
-	snap := cn.Snapshot{At: time.Now().UTC()}
-	if p.caller == nil || account == "" {
-		return snap, errors.New("discovery requires a caller and account")
+func (page *inventoryPage) advance(s Spec, body, params map[string]any, rows int) (bool, error) {
+	page.count += rows
+	switch s.Page {
+	case "token":
+		next := scalar(at(body, withDefault(s.Next, "NextToken")))
+		if next == "" {
+			return false, nil
+		}
+		if page.tokens[next] {
+			return false, errors.New("repeated pagination token")
+		}
+		page.tokens[next] = true
+		params[withDefault(s.PageParam, "NextToken")] = next
+	case "number":
+		total, err := strconv.Atoi(scalar(at(body, withDefault(s.Total, "TotalCount"))))
+		if err != nil {
+			return false, fmt.Errorf("%s response lacks pagination total", s.List)
+		}
+		if total < 0 || page.count > total {
+			return false, fmt.Errorf("%s inconsistent pagination total", s.List)
+		}
+		if page.count == total {
+			return false, nil
+		}
+		if rows == 0 {
+			return false, errors.New("incomplete numbered pages")
+		}
+		page.number++
+	default:
+		return false, nil
 	}
+	return true, nil
+}
+
+func (p *Provider) readVariant(ctx context.Context, s Spec, account, region string, parent *cn.Resource, params map[string]any, emit emitObservation) error {
+	page := inventoryPage{number: 1, tokens: map[string]bool{}}
+	seenRows := map[cn.ResourceRef]bool{}
+	if s.SizeParam != "" {
+		if _, ok := params[s.SizeParam]; !ok {
+			params[s.SizeParam] = 50
+		}
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if s.Page == "number" {
+			params[withDefault(s.PageParam, "PageNumber")] = page.number
+		}
+		body, err := p.readPage(ctx, s, account, region, params)
+		if err != nil {
+			return err
+		}
+		items, err := pageItems(s, body)
+		if err != nil {
+			return err
+		}
+		if err := p.emitPage(s, account, region, parent, items, seenRows, emit); err != nil {
+			return err
+		}
+		more, err := page.advance(s, body, params, len(items))
+		if err != nil || !more {
+			return err
+		}
+	}
+}
+
+func (p *Provider) read(ctx context.Context, s Spec, account, region string, parent *cn.Resource, emit emitObservation) error {
+	variants := s.Variants
+	if len(variants) == 0 {
+		variants = []map[string]any{nil}
+	}
+	for _, v := range variants {
+		if err := p.readVariant(ctx, s, account, region, parent, discoveryParams(s, region, parent, v), emit); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *Provider) orderedSpecs(kinds []string) ([]Spec, error) {
 	if len(kinds) == 0 {
 		for _, s := range p.specs {
 			kinds = append(kinds, s.Kind)
@@ -339,111 +375,151 @@ func (p *Provider) discover(ctx context.Context, account string, regions, reposi
 	}
 	for _, k := range kinds {
 		if err := visit(k); err != nil {
-			return snap, err
+			return nil, err
 		}
 	}
-	byResource := map[cn.ResourceRef]int{}
-	relSeen := map[cn.Relation]bool{}
-	emit := func(r cn.Resource, rels []cn.Relation) error {
-		if i, ok := byResource[r.Ref]; ok {
-			if !reflect.DeepEqual(snap.Resources[i], r) {
-				return fmt.Errorf("conflicting projections for %s %s", r.Ref.Kind, r.Ref.ID)
-			}
-		} else {
-			byResource[r.Ref] = len(snap.Resources)
-			snap.Resources = append(snap.Resources, r)
+	return ordered, nil
+}
+
+type inventoryBuilder struct {
+	snapshot   cn.Snapshot
+	byResource map[cn.ResourceRef]int
+	relSeen    map[cn.Relation]bool
+}
+
+func (b *inventoryBuilder) emit(r cn.Resource, rels []cn.Relation) error {
+	if i, ok := b.byResource[r.Ref]; ok {
+		if !reflect.DeepEqual(b.snapshot.Resources[i], r) {
+			return fmt.Errorf("conflicting projections for %s %s", r.Ref.Kind, r.Ref.ID)
 		}
-		for _, rel := range rels {
-			if !relSeen[rel] {
-				snap.Relations = append(snap.Relations, rel)
-				relSeen[rel] = true
+	} else {
+		b.byResource[r.Ref] = len(b.snapshot.Resources)
+		b.snapshot.Resources = append(b.snapshot.Resources, r)
+	}
+	for _, rel := range rels {
+		if !b.relSeen[rel] {
+			b.snapshot.Relations = append(b.snapshot.Relations, rel)
+			b.relSeen[rel] = true
+		}
+	}
+	return nil
+}
+
+func (p *Provider) scopedParents(s Spec, region string, snapshot *cn.Snapshot) ([]cn.Resource, []error) {
+	var errs []error
+	parentRegion := region
+	if p.byKind[s.ParentKind].Global {
+		parentRegion = ""
+	}
+	for _, pc := range snapshot.Coverage {
+		if pc.Kind == s.ParentKind && pc.Region == parentRegion && pc.Status != "complete" {
+			errs = append(errs, errors.New("incomplete parent inventory"))
+		}
+	}
+	var parents []cn.Resource
+	for _, par := range snapshot.Resources {
+		if par.Ref.Kind == s.ParentKind && par.Ref.Region == parentRegion && (s.ParentApplies == nil || s.ParentApplies(par)) {
+			parents = append(parents, par)
+		}
+	}
+	return parents, errs
+}
+
+func (p *Provider) readChildren(ctx context.Context, s Spec, account, region string, parents []cn.Resource, emit emitObservation) []error {
+	var errs []error
+	chunks := make([][]observed, len(parents))
+	failures := make([]error, len(parents))
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	for range min(4, len(parents)) {
+		wg.Go(func() {
+			for i := range jobs {
+				par := parents[i]
+				e := p.read(ctx, s, account, region, &par, func(r cn.Resource, rels []cn.Relation) error {
+					chunks[i] = append(chunks[i], observed{r, rels})
+					return nil
+				})
+				if e != nil {
+					failures[i] = fmt.Errorf("parent %s: %w", par.Ref.ID, e)
+				}
+			}
+		})
+	}
+	for i := range parents {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+	for i, chunk := range chunks {
+		if failures[i] != nil {
+			errs = append(errs, failures[i])
+		}
+		for _, row := range chunk {
+			if err := emit(row.r, row.rels); err != nil {
+				errs = append(errs, err)
 			}
 		}
-		return nil
+	}
+	return errs
+}
+
+func (b *inventoryBuilder) collect(ctx context.Context, p *Provider, s Spec, account, region string) {
+	c := cn.Coverage{Provider: "aliyun", Account: account, Region: region, Kind: s.Kind, Status: "complete"}
+	var errs []error
+	if s.ParentKind == "" {
+		if err := p.read(ctx, s, account, region, nil, b.emit); err != nil {
+			errs = append(errs, err)
+		}
+	} else {
+		var parents []cn.Resource
+		parents, errs = p.scopedParents(s, region, &b.snapshot)
+		errs = append(errs, p.readChildren(ctx, s, account, region, parents, b.emit)...)
+	}
+	if len(errs) > 0 {
+		c.Status = coverageStatus(errs[0])
+		if slices.ContainsFunc(b.snapshot.Resources, func(r cn.Resource) bool { return r.Ref.Kind == s.Kind && r.Ref.Region == region }) {
+			c.Status = "partial"
+		}
+		c.Detail = errors.Join(errs...).Error()
+	}
+	b.snapshot.Coverage = append(b.snapshot.Coverage, c)
+}
+
+func inventoryScopes(s Spec, regions, repositories []string, requireRegions bool) ([]string, error) {
+	scopes := regions
+	if s.Product == "cas" {
+		scopes = repositories
+	}
+	if s.Global {
+		scopes = []string{""}
+	} else if len(scopes) == 0 && requireRegions {
+		return nil, errors.New("regional discovery requires regions")
+	}
+	return scopes, nil
+}
+
+func (p *Provider) discover(ctx context.Context, account string, regions, repositories, kinds []string, requireRegions bool) (cn.Snapshot, error) {
+	b := inventoryBuilder{snapshot: cn.Snapshot{At: time.Now().UTC()}, byResource: map[cn.ResourceRef]int{}, relSeen: map[cn.Relation]bool{}}
+	if p.caller == nil || account == "" {
+		return b.snapshot, errors.New("discovery requires a caller and account")
+	}
+	ordered, err := p.orderedSpecs(kinds)
+	if err != nil {
+		return b.snapshot, err
 	}
 	for _, s := range ordered {
-		scopes := regions
-		if s.Product == "cas" {
-			scopes = repositories
-		}
-		if s.Global {
-			scopes = []string{""}
-		} else if len(scopes) == 0 && requireRegions {
-			return snap, errors.New("regional discovery requires regions")
+		scopes, err := inventoryScopes(s, regions, repositories, requireRegions)
+		if err != nil {
+			return b.snapshot, err
 		}
 		for _, region := range scopes {
-			c := cn.Coverage{Provider: "aliyun", Account: account, Region: region, Kind: s.Kind, Status: "complete"}
-			var errs []error
-			if s.ParentKind == "" {
-				if e := p.read(ctx, s, account, region, nil, emit); e != nil {
-					errs = append(errs, e)
-				}
-			} else {
-				parentRegion := region
-				if p.byKind[s.ParentKind].Global {
-					parentRegion = ""
-				}
-				for _, pc := range snap.Coverage {
-					if pc.Kind == s.ParentKind && pc.Region == parentRegion && pc.Status != "complete" {
-						errs = append(errs, errors.New("incomplete parent inventory"))
-					}
-				}
-				var parents []cn.Resource
-				for _, par := range snap.Resources {
-					if par.Ref.Kind == s.ParentKind && par.Ref.Region == parentRegion && (s.ParentApplies == nil || s.ParentApplies(par)) {
-						parents = append(parents, par)
-					}
-				}
-				chunks := make([][]observed, len(parents))
-				failures := make([]error, len(parents))
-				jobs := make(chan int)
-				var wg sync.WaitGroup
-				for range min(4, len(parents)) {
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
-						for i := range jobs {
-							par := parents[i]
-							e := p.read(ctx, s, account, region, &par, func(r cn.Resource, rels []cn.Relation) error {
-								chunks[i] = append(chunks[i], observed{r, rels})
-								return nil
-							})
-							if e != nil {
-								failures[i] = fmt.Errorf("parent %s: %w", par.Ref.ID, e)
-							}
-						}
-					}()
-				}
-				for i := range parents {
-					jobs <- i
-				}
-				close(jobs)
-				wg.Wait()
-				for i, chunk := range chunks {
-					if failures[i] != nil {
-						errs = append(errs, failures[i])
-					}
-					for _, row := range chunk {
-						if err := emit(row.r, row.rels); err != nil {
-							errs = append(errs, err)
-						}
-					}
-				}
-			}
-			if len(errs) > 0 {
-				c.Status = coverageStatus(errs[0])
-				if slices.ContainsFunc(snap.Resources, func(r cn.Resource) bool { return r.Ref.Kind == s.Kind && r.Ref.Region == region }) {
-					c.Status = "partial"
-				}
-				c.Detail = errors.Join(errs...).Error()
-			}
-			snap.Coverage = append(snap.Coverage, c)
-			if e := ctx.Err(); e != nil {
-				return snap, e
+			b.collect(ctx, p, s, account, region)
+			if err := ctx.Err(); err != nil {
+				return b.snapshot, err
 			}
 		}
 	}
-	return snap, nil
+	return b.snapshot, nil
 }
 
 type observed struct {

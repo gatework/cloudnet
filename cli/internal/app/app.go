@@ -13,11 +13,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/cobra"
+	"go.yaml.in/yaml/v3"
+
 	cn "github.com/gatework/cloudnet"
 	"github.com/gatework/cloudnet/providers/aliyun"
 	netcli "github.com/gatework/netops/cli"
-	"github.com/spf13/cobra"
-	"go.yaml.in/yaml/v3"
 )
 
 type application struct {
@@ -52,7 +53,7 @@ func readFile(path string, out any) error {
 		return e
 	}
 	var extra any
-	if e = d.Decode(&extra); e != io.EOF {
+	if e = d.Decode(&extra); !errors.Is(e, io.EOF) {
 		if e == nil {
 			return errors.New("expected a single input document")
 		}
@@ -101,13 +102,22 @@ func (app *application) openProvider(p aliyun.Profile) (*aliyun.Provider, error)
 	}
 	return aliyun.New(s), nil
 }
-func (app *application) dbOpen() error {
+func (app *application) dbOpen(ctx context.Context) error {
+	if e := ctx.Err(); e != nil {
+		return e
+	}
 	if app.store != nil {
 		return nil
 	}
-	s, e := cn.Open(app.db)
+	s, err := cn.Open(app.db) //nolint:contextcheck // The released Store.Open API has no context; check cancellation around the bounded SQLite initialization.
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return errors.Join(err, s.Close())
+	}
 	app.store = s
-	return e
+	return nil
 }
 func (app *application) output(c *cobra.Command, v any) error {
 	if app.jsonOutput || app.format == "json" {
@@ -188,7 +198,7 @@ func (app *application) snap(ctx context.Context) (cn.Snapshot, error) {
 	if e := app.refresh(ctx, nil); e != nil {
 		return cn.Snapshot{}, e
 	}
-	if e := app.dbOpen(); e != nil {
+	if e := app.dbOpen(ctx); e != nil {
 		return cn.Snapshot{}, e
 	}
 	return app.readSnapshot(ctx, app.snapshot)
@@ -197,7 +207,7 @@ func (app *application) snapLedger(ctx context.Context) (cn.Snapshot, []cn.Ledge
 	if e := app.refresh(ctx, nil); e != nil {
 		return cn.Snapshot{}, nil, e
 	}
-	if e := app.dbOpen(); e != nil {
+	if e := app.dbOpen(ctx); e != nil {
 		return cn.Snapshot{}, nil, e
 	}
 	view, e := app.store.LedgerView(ctx, app.snapshot)
@@ -232,10 +242,45 @@ func parseRef(s string) (cn.ResourceRef, error) {
 	}
 	return cn.ResourceRef{Provider: "aliyun", Account: parts[0], Region: reg, Kind: parts[2], ID: parts[3]}, nil
 }
+
+// Run executes a cloudnet command and returns its process exit status.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return new(application).run(ctx, args, stdout, stderr)
 }
 func (app *application) run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	root := app.rootCommand(args, stdout, stderr) //nolint:contextcheck // Construction registers handlers; Cobra supplies their context when ExecuteContext runs.
+	defer func() {
+		if app.store != nil {
+			app.store.Close()
+		}
+	}()
+	err := root.ExecuteContext(ctx)
+	if app.partialRead {
+		if !app.jsonOutput && app.format != "json" {
+			fmt.Fprintf(stderr, "snapshot %s has %d incomplete scope(s); inspect with cloudnet snapshot show %s\n", app.snapshot, len(app.freshness.IncompleteScopes), app.snapshot)
+		}
+		if err == nil {
+			err = errPartial
+		}
+	}
+	if err == nil {
+		return 0
+	}
+	fmt.Fprintln(stderr, err)
+	switch {
+	case errors.Is(err, context.Canceled):
+		return 130
+	case errors.Is(err, errUsage):
+		return 2
+	case errors.Is(err, errFinding):
+		return 3
+	case errors.Is(err, cn.ErrUnverified):
+		return 4
+	default:
+		return 1
+	}
+}
+func (app *application) rootCommand(args []string, stdout, stderr io.Writer) *cobra.Command {
 	home, _ := os.UserHomeDir()
 	state := os.Getenv("XDG_STATE_HOME")
 	if state == "" {
@@ -267,82 +312,62 @@ func (app *application) run(ctx context.Context, args []string, stdout, stderr i
 	root.SetFlagErrorFunc(func(_ *cobra.Command, e error) error { return fmt.Errorf("%w: %w", errUsage, e) })
 	f.BoolVar(&app.offline, "offline", false, "只读本地证据")
 	f.BoolVar(&app.live, "live", false, "查询前刷新所选账号的证据")
-	root.PersistentPreRunE = func(c *cobra.Command, _ []string) error {
-		name := c.CommandPath()
-		for _, flag := range []struct{ name, value string }{{"account", app.account}, {"region", app.region}, {"snapshot", app.snapshot}} {
-			if c.Flags().Changed(flag.name) && strings.TrimSpace(flag.value) == "" {
-				return fmt.Errorf("%w: --%s requires a value", errUsage, flag.name)
-			}
-		}
-		cachedQuery := slices.Contains([]string{"cloudnet ledger list", "cloudnet ledger reconcile", "cloudnet ledger export", "cloudnet ledger show", "cloudnet path", "cloudnet impact", "cloudnet check", "cloudnet edge trace", "cloudnet cert expiring"}, name)
-		if app.live && (app.offline || app.snapshot != "" || !cachedQuery) {
-			return fmt.Errorf("%w: --live requires a current inventory query without --offline or --snapshot", errUsage)
-		}
-		liveAction := slices.Contains([]string{"cloudnet sync", "cloudnet account check", "cloudnet cert verify", "cloudnet edge metrics", "cloudnet edge dns", "cloudnet change plan", "cloudnet change apply", "cloudnet change verify", "cloudnet change resume", "cloudnet workflow plan", "cloudnet workflow apply", "cloudnet workflow resume"}, name)
-		if liveAction && (app.offline || app.snapshot != "") {
-			return fmt.Errorf("%w: this action requires live evidence", errUsage)
-		}
-
-		if app.jsonOutput && c.Flags().Changed("format") && app.format != "json" {
-			return fmt.Errorf("%w: incompatible --json and --format", errUsage)
-		}
-		if app.format != "json" && app.format != "text" && !(app.format == "csv" && c.CommandPath() == "cloudnet ledger export") {
-			return fmt.Errorf("%w: unsupported format", errUsage)
-		}
-		embeddedScope := c.Parent() != nil && (c.Parent().Name() == "change" || c.Parent().Name() == "workflow") ||
-			slices.Contains([]string{"cloudnet snapshot import", "cloudnet state restore", "cloudnet state backup"}, name)
-		// Snapshot files are complete account-spanning evidence. Accepting a
-		// scope selector on these commands would return other accounts' data.
-		if name == "cloudnet snapshot list" || name == "cloudnet snapshot show" {
-			for _, flag := range []string{"account", "region"} {
-				if c.Flags().Changed(flag) {
-					return fmt.Errorf("%w: %s reads complete snapshots and does not accept --%s", errUsage, name, flag)
-				}
-			}
-		}
-		if app.snapshot != "" && name == "cloudnet snapshot list" {
-			return fmt.Errorf("%w: use snapshot show ID to inspect one batch", errUsage)
-		}
-		if embeddedScope {
-			for _, flag := range []string{"account", "region", "snapshot"} {
-				if c.Flags().Changed(flag) {
-					return fmt.Errorf("%w: %s uses its input or saved target to determine scope and does not accept --%s", errUsage, name, flag)
-				}
-			}
-		}
-		return nil
-	}
+	root.PersistentPreRunE = app.validateOptions
 
 	root.AddCommand(app.accounts(), app.capabilities(), app.stateCommands(), app.syncCmd(), app.snapshots(), app.ledger(), app.changes(), app.workflows())
 	app.addQueries(root)
-	defer func() {
-		if app.store != nil {
-			app.store.Close()
-		}
-	}()
-	err := root.ExecuteContext(ctx)
-	if app.partialRead {
-		if !app.jsonOutput && app.format != "json" {
-			fmt.Fprintf(stderr, "snapshot %s has %d incomplete scope(s); inspect with cloudnet snapshot show %s\n", app.snapshot, len(app.freshness.IncompleteScopes), app.snapshot)
-		}
-		if err == nil {
-			err = errPartial
+
+	return root
+}
+
+func (app *application) validateOptions(c *cobra.Command, _ []string) error {
+	name := c.CommandPath()
+	for _, flag := range []struct{ name, value string }{{"account", app.account}, {"region", app.region}, {"snapshot", app.snapshot}} {
+		if c.Flags().Changed(flag.name) && strings.TrimSpace(flag.value) == "" {
+			return fmt.Errorf("%w: --%s requires a value", errUsage, flag.name)
 		}
 	}
-	if err == nil {
-		return 0
+	cachedQuery := slices.Contains([]string{"cloudnet ledger list", "cloudnet ledger reconcile", "cloudnet ledger export", "cloudnet ledger show", "cloudnet path", "cloudnet impact", "cloudnet check", "cloudnet edge trace", "cloudnet cert expiring"}, name)
+	if app.live && (app.offline || app.snapshot != "" || !cachedQuery) {
+		return fmt.Errorf("%w: --live requires a current inventory query without --offline or --snapshot", errUsage)
 	}
-	fmt.Fprintln(stderr, err)
-	switch {
-	case errors.Is(err, context.Canceled):
-		return 130
-	case errors.Is(err, errUsage):
-		return 2
-	case errors.Is(err, errFinding):
-		return 3
-	case errors.Is(err, cn.ErrUnverified):
-		return 4
-	default:
-		return 1
+	liveAction := slices.Contains([]string{"cloudnet sync", "cloudnet account check", "cloudnet cert verify", "cloudnet edge metrics", "cloudnet edge dns", "cloudnet change plan", "cloudnet change apply", "cloudnet change verify", "cloudnet change resume", "cloudnet workflow plan", "cloudnet workflow apply", "cloudnet workflow resume"}, name)
+	if liveAction && (app.offline || app.snapshot != "") {
+		return fmt.Errorf("%w: this action requires live evidence", errUsage)
 	}
+
+	if app.jsonOutput && c.Flags().Changed("format") && app.format != "json" {
+		return fmt.Errorf("%w: incompatible --json and --format", errUsage)
+	}
+	if app.format != "json" && app.format != "text" && !(app.format == "csv" && c.CommandPath() == "cloudnet ledger export") {
+		return fmt.Errorf("%w: unsupported format", errUsage)
+	}
+	return app.validateScopeOptions(c)
+}
+
+func (app *application) validateScopeOptions(c *cobra.Command) error {
+	name := c.CommandPath()
+	embeddedScope := c.Parent() != nil && (c.Parent().Name() == "change" || c.Parent().Name() == "workflow") ||
+		slices.Contains([]string{"cloudnet snapshot import", "cloudnet state restore", "cloudnet state backup"}, name)
+	// Snapshot files are complete account-spanning evidence. Accepting a
+	// scope selector on these commands would return other accounts' data.
+	if name == "cloudnet snapshot list" || name == "cloudnet snapshot show" {
+		for _, flag := range []string{"account", "region"} {
+			if c.Flags().Changed(flag) {
+				return fmt.Errorf("%w: %s reads complete snapshots and does not accept --%s", errUsage, name, flag)
+			}
+		}
+	}
+	if app.snapshot != "" && name == "cloudnet snapshot list" {
+		return fmt.Errorf("%w: use snapshot show ID to inspect one batch", errUsage)
+	}
+	if embeddedScope {
+		for _, flag := range []string{"account", "region", "snapshot"} {
+			if c.Flags().Changed(flag) {
+				return fmt.Errorf("%w: %s uses its input or saved target to determine scope and does not accept --%s", errUsage, name, flag)
+			}
+		}
+	}
+	return nil
+
 }

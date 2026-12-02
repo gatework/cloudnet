@@ -1,4 +1,3 @@
-// Package cloudnet persists scoped observations and reviewable cloud changes.
 package cloudnet
 
 import (
@@ -18,10 +17,13 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "modernc.org/sqlite" // Register the SQLite database/sql driver.
 )
 
+// ErrNotFound indicates that no stored record matches the requested identity.
 var ErrNotFound = errors.New("cloudnet: record not found")
+
+// ErrConflict indicates that the reviewed state differs from the current state.
 var ErrConflict = errors.New("cloudnet: conflicting record")
 
 // Store is a single-host SQLite repository. Network calls never run inside its transactions.
@@ -66,7 +68,12 @@ CREATE TABLE IF NOT EXISTS resource_locks (ref TEXT PRIMARY KEY, receipt_id TEXT
 CREATE TABLE IF NOT EXISTS receipt_events (seq INTEGER PRIMARY KEY, receipt_id TEXT NOT NULL REFERENCES receipts(id), data BLOB NOT NULL);
 `
 
+// Open creates or opens a local SQLite inventory and migrates supported schemas atomically.
 func Open(path string) (*Store, error) {
+	return openStore(context.Background(), path)
+}
+
+func openStore(ctx context.Context, path string) (*Store, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, errors.New("cloudnet: empty database path")
 	}
@@ -122,58 +129,16 @@ func Open(path string) (*Store, error) {
 	}
 	s.db = db
 	db.SetMaxOpenConns(4)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if _, err = db.ExecContext(ctx, "PRAGMA journal_mode=WAL"); err != nil {
-		return nil, err
-	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	var version int
-	if err = tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
-		return nil, err
-	}
-	if version > 5 {
-		return nil, fmt.Errorf("cloudnet: database schema %d is newer than supported schema 5", version)
-	}
-	if version == 1 || version == 2 {
-		if _, err = tx.ExecContext(ctx, "ALTER TABLE coverage RENAME TO old_coverage"); err != nil {
-			return nil, err
-		}
-	}
-	if _, err = tx.ExecContext(ctx, schema); err != nil {
-		return nil, err
-	}
-	if version == 1 {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO coverage(provider, account,region,kind,snapshot_seq,status) SELECT 'aliyun',account,region,kind,snapshot_seq,status FROM old_coverage; DROP TABLE old_coverage`); err != nil {
-			return nil, err
-		}
-	}
-	if version == 2 {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO coverage(provider,account,region,kind,snapshot_seq,status) SELECT provider,account,region,kind,snapshot_seq,status FROM old_coverage; DROP TABLE old_coverage`); err != nil {
-			return nil, err
-		}
-	}
-	// Older databases did not track a registration watermark. Preserve their
-	// observable history at upgrade and fence all subsequent assignments.
-	if version < 5 {
-		if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO snapshot_assignment_cutoffs SELECT seq,(SELECT COALESCE(MAX(seq),0) FROM assignments) FROM snapshots`); err != nil {
-			return nil, err
-		}
-	}
-	if _, err = tx.ExecContext(ctx, "PRAGMA user_version=5"); err != nil {
-		return nil, err
-	}
-	if err = tx.Commit(); err != nil {
+	if err := migrateDatabase(ctx, db); err != nil {
 		return nil, err
 	}
 	ok = true
 	return s, nil
 }
 
+// Close releases the database and removes any temporary state created by Open.
 func (s *Store) Close() error {
 	err := s.db.Close()
 	if s.temporary {
@@ -284,7 +249,7 @@ func canonicalSnapshot(s Snapshot) (Snapshot, error) {
 }
 
 // SaveSnapshot atomically publishes a batch. Reusing an ID requires identical evidence.
-func (s *Store) SaveSnapshot(ctx context.Context, snap Snapshot) (string, error) {
+func (s *Store) SaveSnapshot(ctx context.Context, snap Snapshot) (snapshotID string, retErr error) {
 	snap, err := canonicalSnapshot(snap)
 	if err != nil {
 		return "", err
@@ -311,37 +276,13 @@ func (s *Store) SaveSnapshot(ctx context.Context, snap Snapshot) (string, error)
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback()
-	var prior string
-	err = tx.QueryRowContext(ctx, "SELECT digest FROM snapshots WHERE id=?", id).Scan(&prior)
-	if err == nil {
-		if prior != digest {
-			// v1 stored the original order and represented the Aliyun coverage scope implicitly.
-			var oldData []byte
-			if err = tx.QueryRowContext(ctx, "SELECT data FROM snapshots WHERE id=?", id).Scan(&oldData); err != nil {
-				return "", err
-			}
-			var old Snapshot
-			if err = decodeDocument(oldData, &old); err != nil {
-				return "", err
-			}
-			old, err = canonicalSnapshot(old)
-			if err != nil {
-				return "", err
-			}
-			old.ID = ""
-			canonical, err := json.Marshal(old)
-			if err != nil {
-				return "", err
-			}
-			if digestBytes(canonical) != digest {
-				return "", fmt.Errorf("%w: snapshot ID already has different evidence", ErrConflict)
-			}
-		}
-		return id, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	defer rollback(tx, &retErr)
+	exists, err := storedSnapshot(ctx, tx, id, digest)
+	if err != nil {
 		return "", err
+	}
+	if exists {
+		return id, nil
 	}
 	res, err := tx.ExecContext(ctx, "INSERT INTO snapshots(id,at,digest,data) VALUES(?,?,?,?)", id, snap.At.UnixNano(), digest, b)
 	if err != nil {
@@ -354,45 +295,13 @@ func (s *Store) SaveSnapshot(ctx context.Context, snap Snapshot) (string, error)
 	if _, err = tx.ExecContext(ctx, `INSERT INTO snapshot_assignment_cutoffs SELECT ?, COALESCE(MAX(seq),0) FROM assignments`, seq); err != nil {
 		return "", err
 	}
-	for _, r := range snap.Resources {
-		if err := requireRef(r.Ref); err != nil {
-			return "", err
-		}
-		data, err := json.Marshal(r)
-		if err != nil {
-			return "", err
-		}
-		if _, err = tx.ExecContext(ctx, "INSERT INTO observations(ref,snapshot_seq,data) VALUES(?,?,?)", r.Ref.Key(), seq, data); err != nil {
-			return "", fmt.Errorf("index resource %s: %w", r.Ref.ID, err)
-		}
-	}
-	for _, c := range snap.Coverage {
-		switch c.Status {
-		case "complete", "partial", "denied", "failed", "unsupported", "not_enabled":
-		default:
-			return "", fmt.Errorf("cloudnet: invalid coverage status %q", c.Status)
-		}
-		if (c.Account == "" && (coverageProvider(c) == "aliyun" || c.Project == "")) || c.Kind == "" {
-			return "", errors.New("cloudnet: coverage requires account or project and kind")
-		}
-		if _, err = tx.ExecContext(ctx, "INSERT INTO coverage(provider,cloud_partition,account,project,region,zone,kind,snapshot_seq,status) VALUES(?,?,?,?,?,?,?,?,?)", coverageProvider(c), c.Partition, c.Account, c.Project, c.Region, c.Zone, c.Kind, seq, c.Status); err != nil {
-			return "", err
-		}
-	}
-	for _, link := range snap.Relations {
-		if err := requireRef(link.From); err != nil {
-			return "", err
-		}
-		if err := requireRef(link.To); err != nil {
-			return "", err
-		}
-		if link.Kind == "" {
-			return "", errors.New("cloudnet: relation kind is required")
-		}
+	if err := indexInventory(ctx, tx, seq, snap); err != nil {
+		return "", err
 	}
 	return id, tx.Commit()
 }
 
+// Snapshot loads a fixed inventory batch, or the latest batch when id is empty.
 func (s *Store) Snapshot(ctx context.Context, id string) (Snapshot, error) {
 	var b []byte
 	var err error
@@ -415,6 +324,7 @@ type SnapshotInfo struct {
 	At time.Time `json:"at"`
 }
 
+// ListSnapshots lists published inventory batches in reverse observation order.
 func (s *Store) ListSnapshots(ctx context.Context) ([]SnapshotInfo, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT id,at FROM snapshots ORDER BY at DESC,seq DESC")
 	if err != nil {
@@ -432,4 +342,130 @@ func (s *Store) ListSnapshots(ctx context.Context) ([]SnapshotInfo, error) {
 		out = append(out, item)
 	}
 	return out, rows.Err()
+}
+
+func migrateDatabase(ctx context.Context, db *sql.DB) (retErr error) {
+	if _, err := db.ExecContext(ctx, "PRAGMA journal_mode=WAL"); err != nil {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx, &retErr)
+	var version int
+	if err = tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if version > 5 {
+		return fmt.Errorf("cloudnet: database schema %d is newer than supported schema 5", version)
+	}
+	if version == 1 || version == 2 {
+		if _, err = tx.ExecContext(ctx, "ALTER TABLE coverage RENAME TO old_coverage"); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, schema); err != nil {
+		return err
+	}
+	if version == 1 {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO coverage(provider, account,region,kind,snapshot_seq,status) SELECT 'aliyun',account,region,kind,snapshot_seq,status FROM old_coverage; DROP TABLE old_coverage`); err != nil {
+			return err
+		}
+	}
+	if version == 2 {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO coverage(provider,account,region,kind,snapshot_seq,status) SELECT provider,account,region,kind,snapshot_seq,status FROM old_coverage; DROP TABLE old_coverage`); err != nil {
+			return err
+		}
+	}
+	// Older databases did not track a registration watermark. Preserve their
+	// observable history at upgrade and fence all subsequent assignments.
+	if version < 5 {
+		if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO snapshot_assignment_cutoffs SELECT seq,(SELECT COALESCE(MAX(seq),0) FROM assignments) FROM snapshots`); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, "PRAGMA user_version=5"); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// An explicit commit ends the transaction before this deferred cleanup.
+func rollback(tx *sql.Tx, result *error) {
+	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+		*result = errors.Join(*result, err)
+	}
+}
+
+func storedSnapshot(ctx context.Context, tx *sql.Tx, id, digest string) (bool, error) {
+	var prior string
+	err := tx.QueryRowContext(ctx, "SELECT digest FROM snapshots WHERE id=?", id).Scan(&prior)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, err
+	case prior == digest:
+		return true, nil
+	default:
+		return true, checkLegacyDigest(ctx, tx, id, digest)
+	}
+}
+
+// Older snapshots stored collection order and implicit Aliyun coverage scopes.
+func checkLegacyDigest(ctx context.Context, tx *sql.Tx, id, digest string) error {
+	var oldData []byte
+	if err := tx.QueryRowContext(ctx, "SELECT data FROM snapshots WHERE id=?", id).Scan(&oldData); err != nil {
+		return err
+	}
+	var old Snapshot
+	if err := decodeDocument(oldData, &old); err != nil {
+		return err
+	}
+	old, err := canonicalSnapshot(old)
+	if err != nil {
+		return err
+	}
+	old.ID = ""
+	canonical, err := json.Marshal(old)
+	if err != nil {
+		return err
+	}
+	if digestBytes(canonical) != digest {
+		return fmt.Errorf("%w: snapshot ID already has different evidence", ErrConflict)
+	}
+	return nil
+}
+
+func indexInventory(ctx context.Context, tx *sql.Tx, seq int64, snap Snapshot) error {
+	for _, r := range snap.Resources {
+		if err := requireRef(r.Ref); err != nil {
+			return err
+		}
+		data, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO observations(ref,snapshot_seq,data) VALUES(?,?,?)", r.Ref.Key(), seq, data); err != nil {
+			return fmt.Errorf("index resource %s: %w", r.Ref.ID, err)
+		}
+	}
+	for _, c := range snap.Coverage {
+		switch c.Status {
+		case "complete", "partial", "denied", "failed", "unsupported", "not_enabled":
+		default:
+			return fmt.Errorf("cloudnet: invalid coverage status %q", c.Status)
+		}
+		if (c.Account == "" && (coverageProvider(c) == "aliyun" || c.Project == "")) || c.Kind == "" {
+			return errors.New("cloudnet: coverage requires account or project and kind")
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO coverage(provider,cloud_partition,account,project,region,zone,kind,snapshot_seq,status) VALUES(?,?,?,?,?,?,?,?,?)", coverageProvider(c), c.Partition, c.Account, c.Project, c.Region, c.Zone, c.Kind, seq, c.Status); err != nil {
+			return err
+		}
+	}
+	return nil
 }

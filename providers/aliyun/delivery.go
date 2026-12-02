@@ -1,4 +1,3 @@
-// Product specifications for certificate authorities, load balancers and edge networks.
 package aliyun
 
 import (
@@ -23,40 +22,44 @@ func deliverySpecs() []Spec {
 		s := &specs[i]
 		for j := range s.Actions {
 			a := &s.Actions[j]
-			if a.Mode == "create" {
-				if a.Match == nil {
-					a.Match = map[string]string{}
-				}
-				for _, k := range a.Inputs {
-					if _, ok := s.Fields[k]; ok {
-						a.Match[k] = k
-					}
-				}
-			}
-			if a.Mode != "delete" {
-				base := a.Validate
-				kind, name := s.Kind, a.Name
-				a.Validate = func(r cn.ResourceRef, v map[string]any) error {
-					if base != nil {
-						if err := base(r, v); err != nil {
-							return err
-						}
-					}
-					if err := validateDeliveryInput(kind, name, r, v); err != nil {
-						return err
-					}
-					return nil
-				}
-			}
+			configureDeliveryAction(s, a)
 		}
 	}
 	return specs
 }
 
+func configureDeliveryAction(s *Spec, a *Action) {
+	if a.Mode == "create" {
+		if a.Match == nil {
+			a.Match = map[string]string{}
+		}
+		for _, k := range a.Inputs {
+			if _, ok := s.Fields[k]; ok {
+				a.Match[k] = k
+			}
+		}
+	}
+	if a.Mode != "delete" {
+		base := a.Validate
+		kind, name := s.Kind, a.Name
+		a.Validate = func(r cn.ResourceRef, v map[string]any) error {
+			if base != nil {
+				if err := base(r, v); err != nil {
+					return err
+				}
+			}
+			if err := validateDeliveryInput(kind, name, r, v); err != nil {
+				return err
+			}
+			return nil
+		}
+	}
+}
+
 // Keep the field allowlist adjacent to the product contract. A:B exposes B as A.
 func deliveryFields(list string) map[string]string {
 	fields := make(map[string]string)
-	for _, item := range strings.Fields(list) {
+	for item := range strings.FieldsSeq(list) {
 		key, path, _ := strings.Cut(item, ":")
 		if path == "" {
 			path = key

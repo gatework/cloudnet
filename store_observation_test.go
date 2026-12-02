@@ -84,12 +84,12 @@ func TestRuntimeMeasurementsSurviveUpgradeAndRestoredBackup(t *testing.T) {
 	if _, err = s.RecordObservation(ctx, RuntimeObservation{ObservationSummary: ObservationSummary{ObservedAt: now}, Metrics: &m}); err == nil {
 		t.Fatal("persisted private material")
 	}
-	copy := filepath.Join(t.TempDir(), "copy.db")
-	if err = s.Backup(ctx, copy); err != nil {
+	backup := filepath.Join(t.TempDir(), "copy.db")
+	if err = s.Backup(ctx, backup); err != nil {
 		t.Fatal(err)
 	}
 	restored := filepath.Join(t.TempDir(), "restored.db")
-	if err = Restore(ctx, copy, restored); err != nil {
+	if err = Restore(ctx, backup, restored); err != nil {
 		t.Fatal(err)
 	}
 	r, err := Open(restored)

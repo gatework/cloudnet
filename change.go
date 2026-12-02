@@ -16,6 +16,7 @@ import (
 	"github.com/gofrs/flock"
 )
 
+// Change execution errors distinguish busy, pending, and rejected operations.
 var (
 	ErrBusy       = errors.New("cloudnet: resource is held by another operation")
 	ErrUnverified = errors.New("cloudnet: cloud outcome requires verification")
@@ -24,6 +25,7 @@ var (
 	ErrNotSubmitted = errors.New("cloudnet: request definitively not submitted")
 )
 
+// Change describes a scoped mutation, its baseline, and its verification conditions.
 type Change struct {
 	Expect       []Expectation  `json:"expect,omitempty"`
 	Action       string         `json:"action"`
@@ -32,6 +34,8 @@ type Change struct {
 	BeforeDigest string         `json:"before_digest,omitempty"`
 	Locks        []ResourceRef  `json:"locks,omitempty"`
 }
+
+// Plan binds a reviewed change and its preflight evidence to a confirmation digest.
 type Plan struct {
 	Operator  string        `json:"operator,omitempty"`
 	Review    *ChangeReview `json:"review,omitempty"`
@@ -40,12 +44,16 @@ type Plan struct {
 	Change    Change        `json:"change"`
 	CreatedAt time.Time     `json:"created_at"`
 }
+
+// CloudResult carries native identifiers and submission time returned by a driver.
 type CloudResult struct {
 	SubmittedAt time.Time `json:"submitted_at,omitzero"`
 	RequestID   string    `json:"request_id,omitempty"`
 	OperationID string    `json:"operation_id,omitempty"`
 	ResourceID  string    `json:"resource_id,omitempty"`
 }
+
+// Receipt records the last known outcome of a single submitted plan.
 type Receipt struct {
 	SubmittedAt time.Time `json:"submitted_at,omitzero"`
 	ID          string    `json:"id"`
@@ -62,14 +70,14 @@ type Receipt struct {
 // independently checks the postcondition. Implementations disable automatic retries
 // for writes unless the specific native API honors the supplied idempotency token.
 type ChangeDriver interface {
-	Preflight(context.Context, Change) (string, error)
-	Execute(context.Context, Change, string) (CloudResult, error)
-	Observe(context.Context, Change, CloudResult) (bool, error)
+	Preflight(ctx context.Context, change Change) (string, error)
+	Execute(ctx context.Context, change Change, token string) (CloudResult, error)
+	Observe(ctx context.Context, change Change, result CloudResult) (bool, error)
 }
 
 // A driver may identify additional affected parents or rule collections.
 type lockTargeter interface {
-	LockTargets(Change) ([]ResourceRef, error)
+	LockTargets(change Change) ([]ResourceRef, error)
 }
 
 func planDigest(p Plan) (string, error) {
@@ -103,6 +111,7 @@ func ValidateChange(c Change, validator IntentValidator) error {
 	return validator.ValidateChange(frozen)
 }
 
+// Plan freezes a change after reviewing its current state with the driver.
 func (s *Store) Plan(ctx context.Context, c Change, driver ChangeDriver) (Plan, error) {
 	if driver == nil || strings.TrimSpace(c.Action) == "" {
 		return Plan{}, errors.New("cloudnet: a driver and action are required")
@@ -170,6 +179,7 @@ func (s *Store) Plan(ctx context.Context, c Change, driver ChangeDriver) (Plan, 
 	return p, nil
 }
 
+// GetPlan retrieves a stored plan and verifies its integrity.
 func (s *Store) GetPlan(ctx context.Context, id string) (Plan, error) {
 	var data []byte
 	if err := s.db.QueryRowContext(ctx, "SELECT data FROM plans WHERE id=?", id).Scan(&data); err != nil {
@@ -188,6 +198,8 @@ func (s *Store) GetPlan(ctx context.Context, id string) (Plan, error) {
 	}
 	return p, nil
 }
+
+// GetReceipt retrieves the persisted outcome of a plan submission.
 func (s *Store) GetReceipt(ctx context.Context, id string) (Receipt, error) {
 	var data []byte
 	if err := s.db.QueryRowContext(ctx, "SELECT data FROM receipts WHERE id=?", id).Scan(&data); err != nil {
@@ -210,12 +222,12 @@ func (s *Store) operationLock(planID string) (*flock.Flock, error) {
 	return f, nil
 }
 
-func (s *Store) claim(ctx context.Context, p Plan) (Receipt, bool, error) {
+func (s *Store) claim(ctx context.Context, p Plan) (stored Receipt, newClaim bool, retErr error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Receipt{}, false, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx, &retErr)
 	var archived int
 	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM restored_plans WHERE id=?)", p.ID).Scan(&archived); err != nil {
 		return Receipt{}, false, err
@@ -269,7 +281,7 @@ func (s *Store) claim(ctx context.Context, p Plan) (Receipt, bool, error) {
 	return r, true, tx.Commit()
 }
 
-func (s *Store) record(ctx context.Context, r Receipt, status, detail string) (Receipt, error) {
+func (s *Store) record(ctx context.Context, r Receipt, status, detail string) (stored Receipt, retErr error) {
 	r.Status = status
 	r.Detail = detail
 	r.UpdatedAt = time.Now().UTC()
@@ -283,7 +295,7 @@ func (s *Store) record(ctx context.Context, r Receipt, status, detail string) (R
 	if err != nil {
 		return r, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx, &retErr)
 	if _, err = tx.ExecContext(saveCtx, "UPDATE receipts SET data=? WHERE id=?", b, r.ID); err != nil {
 		return r, err
 	}
@@ -311,7 +323,7 @@ func receiptOutcome(r Receipt) (Receipt, error) {
 
 // Apply requires the reviewed plan digest. A previously submitted plan always
 // yields its existing receipt; only Verify or Resume performs another readback.
-func (s *Store) Apply(ctx context.Context, id, digest string, driver ChangeDriver) (Receipt, error) {
+func (s *Store) Apply(ctx context.Context, id, digest string, driver ChangeDriver) (stored Receipt, retErr error) {
 	if driver == nil {
 		return Receipt{}, errors.New("cloudnet: driver required")
 	}
@@ -326,7 +338,7 @@ func (s *Store) Apply(ctx context.Context, id, digest string, driver ChangeDrive
 	if err != nil {
 		return Receipt{}, err
 	}
-	defer lock.Unlock()
+	defer unlock(lock, &retErr)
 	r, fresh, err := s.claim(ctx, p)
 	if err != nil {
 		return Receipt{}, err
@@ -375,7 +387,7 @@ func (s *Store) observe(ctx context.Context, r Receipt, p Plan, driver ChangeDri
 
 // Verify and Resume only query the provider. The receipt keeps its resource
 // guard until a definite outcome, including after cancellation or process loss.
-func (s *Store) Verify(ctx context.Context, receiptID string, driver ChangeDriver) (Receipt, error) {
+func (s *Store) Verify(ctx context.Context, receiptID string, driver ChangeDriver) (stored Receipt, retErr error) {
 	if driver == nil {
 		return Receipt{}, errors.New("cloudnet: driver required")
 	}
@@ -387,7 +399,7 @@ func (s *Store) Verify(ctx context.Context, receiptID string, driver ChangeDrive
 	if err != nil {
 		return first, err
 	}
-	defer lock.Unlock()
+	defer unlock(lock, &retErr)
 	r, err := s.GetReceipt(ctx, receiptID)
 	if err != nil {
 		return Receipt{}, err
@@ -408,10 +420,13 @@ func (s *Store) Verify(ctx context.Context, receiptID string, driver ChangeDrive
 		return r, fmt.Errorf("cloudnet: unknown receipt status %q", r.Status)
 	}
 }
+
+// Resume checks the outcome of an existing receipt through the driver.
 func (s *Store) Resume(ctx context.Context, receiptID string, driver ChangeDriver) (Receipt, error) {
 	return s.Verify(ctx, receiptID, driver)
 }
 
+// ReceiptHistory returns the state transitions recorded for a receipt in order.
 func (s *Store) ReceiptHistory(ctx context.Context, id string) ([]Receipt, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT data FROM receipt_events WHERE receipt_id=? ORDER BY seq", id)
 	if err != nil {
@@ -431,4 +446,10 @@ func (s *Store) ReceiptHistory(ctx context.Context, id string) ([]Receipt, error
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+func unlock(lock *flock.Flock, result *error) {
+	if err := lock.Unlock(); err != nil {
+		*result = errors.Join(*result, err)
+	}
 }

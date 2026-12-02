@@ -1,5 +1,3 @@
-// The product SDKs share request/response conventions but have distinct named
-// Go model types. Only catalogued methods may cross this dispatch boundary.
 package aliyun
 
 import (
@@ -30,9 +28,11 @@ import (
 	"github.com/alibabacloud-go/tea/dara"
 	vpc "github.com/alibabacloud-go/vpc-20160428/v7/client"
 	"github.com/aliyun/credentials-go/credentials"
+
 	cn "github.com/gatework/cloudnet"
 )
 
+// Profile configures account-scoped credentials and permitted discovery regions.
 type Profile struct {
 	Account            string   `json:"account"`
 	Regions            []string `json:"regions"`
@@ -47,7 +47,7 @@ type Profile struct {
 	OIDCTokenFile      string   `json:"oidc_token_file,omitempty"`
 }
 
-// CAS certificates carry the service's repository region. Many workload regions
+// CertificateScopes returns the service’s repository regions. Many workload regions
 // resolve to the same CAS endpoint and must not generate duplicate identities.
 func (p Profile) CertificateScopes() []string {
 	if len(p.CertificateRegions) > 0 {
@@ -105,6 +105,8 @@ func profileCred(p Profile) (credentials.Credential, error) {
 	}
 	return credentials.NewCredential(c)
 }
+
+// NewSDK initializes a client factory that verifies the expected Aliyun account.
 func NewSDK(p Profile) (*SDK, error) {
 	if p.Account == "" {
 		return nil, errors.New("expected cloud account ID is required")
@@ -114,15 +116,6 @@ func NewSDK(p Profile) (*SDK, error) {
 		return nil, err
 	}
 	return &SDK{profile: p, credential: cred, clients: map[[2]string]any{}}, nil
-}
-func (s *SDK) config(region string) *openapi.Config {
-	if region == "" {
-		region = s.profile.GlobalRegion
-	}
-	if region == "" {
-		region = "cn-hangzhou"
-	}
-	return (&openapi.Config{}).SetCredential(s.credential).SetRegionId(region).SetConnectTimeout(5000).SetReadTimeout(20000)
 }
 func runtimeOptions() *dara.RuntimeOptions { return (&dara.RuntimeOptions{}).SetAutoretry(false) }
 
@@ -134,11 +127,245 @@ func (s *SDK) Identity(ctx context.Context) (string, error) {
 	}
 	return s.profile.Account, nil
 }
+
+// VerifiedPrincipal returns the principal observed during account verification.
 func (s *SDK) VerifiedPrincipal() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.principal
 }
+func newClient(p string, c *openapi.Config) (any, error) {
+	switch p {
+	case "vpc":
+		return vpc.NewClient(c)
+	case "cbn":
+		return cbn.NewClient(c)
+	case "cloudfw":
+		return fw.NewClient(c)
+	case "slb":
+		return slb.NewClient(c)
+	case "alb":
+		return alb.NewClient(c)
+	case "nlb":
+		return nlb.NewClient(c)
+	case "cas":
+		return cas.NewClient(c)
+	case "cdn":
+		return cdn.NewClient(c)
+	case "dcdn":
+		return dcdn.NewClient(c)
+	case "esa":
+		return esa.NewClient(c)
+	default:
+		return nil, fmt.Errorf("unknown product %q", p)
+	}
+}
+
+// CloudError exposes the Aliyun error code without retaining sensitive request data.
+type CloudError struct{ Code string }
+
+func (e CloudError) Error() string { return "Aliyun API: " + e.Code }
+
+var codePattern = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_.-]{0,127}$")
+
+func safeCloudError(e error) error {
+	if errors.Is(e, context.Canceled) || errors.Is(e, context.DeadlineExceeded) {
+		return e
+	}
+	var ce interface{ GetCode() *string }
+	if errors.As(e, &ce) && ce.GetCode() != nil && codePattern.MatchString(*ce.GetCode()) {
+		return CloudError{*ce.GetCode()}
+	}
+	return CloudError{"RequestFailed"}
+}
+
+// Aliyun models accept some numeric and boolean request fields as strings.
+func normalizeSDKField(key string, typ reflect.Type, value any) (any, error) {
+	if typ.Kind() == reflect.Pointer {
+		typ = typ.Elem()
+	}
+	kind := typ.Kind()
+	if text, ok := value.(string); ok {
+		switch {
+		case slices.Contains([]reflect.Kind{reflect.Int, reflect.Int32, reflect.Int64}, kind):
+			n, err := strconv.ParseInt(text, 10, typ.Bits())
+			if err != nil {
+				return nil, fmt.Errorf("invalid numeric %s", key)
+			}
+			return n, nil
+		case slices.Contains([]reflect.Kind{reflect.Uint, reflect.Uint32, reflect.Uint64}, kind):
+			n, err := strconv.ParseUint(text, 10, typ.Bits())
+			if err != nil {
+				return nil, fmt.Errorf("invalid numeric %s", key)
+			}
+			return n, nil
+		case kind == reflect.Bool:
+			if text != "true" && text != "false" {
+				return nil, fmt.Errorf("invalid boolean %s", key)
+			}
+			return text == "true", nil
+		}
+	}
+	if kind == reflect.String {
+		switch value.(type) {
+		case int, int64, json.Number:
+			return scalar(value), nil
+		}
+	}
+	return value, nil
+}
+
+func decodeRequest(t reflect.Type, params map[string]any) (reflect.Value, error) {
+	model := t.Elem()
+	req := reflect.New(model)
+	normalized := make(map[string]any, len(params))
+	for key, value := range params {
+		field, ok := model.FieldByName(key)
+		if !ok {
+			return req, fmt.Errorf("unknown %s parameter %q", model.Name(), key)
+		}
+		v, err := normalizeSDKField(key, field.Type, value)
+		if err != nil {
+			return req, err
+		}
+		normalized[key] = v
+	}
+	raw, err := json.Marshal(normalized)
+	if err != nil {
+		return req, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err = dec.Decode(req.Interface()); err != nil {
+		return req, fmt.Errorf("invalid %s request fields or types", t.Elem().Name())
+	}
+	return req, nil
+}
+
+// The generated Go models type-check parameters but do not consistently
+// encode API Explorer's required fields. The catalogue records those fields
+// for supported mutations. Conditional product rules remain in the adapter.
+func requiredParameters(product, method string, params map[string]any) error {
+	for _, name := range productPermissions[product].Required[method] {
+		v := params[name]
+		if v == nil || v == "" {
+			return fmt.Errorf("%s.%s requires %s", product, method, name)
+		}
+	}
+	return nil
+}
+
+// Call invokes the selected generated product method with the supplied context.
+func (s *SDK) Call(ctx context.Context, product, account, region, method string, params map[string]any) (map[string]any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, errors.Join(cn.ErrNotSubmitted, err)
+	}
+	if err := requiredParameters(product, method, params); err != nil {
+		return nil, errors.Join(cn.ErrNotSubmitted, err)
+	}
+	c, err := s.client(ctx, product, account, region)
+	if err != nil {
+		return nil, errors.Join(cn.ErrNotSubmitted, err)
+	}
+	m := reflect.ValueOf(c).MethodByName(method + "WithContext")
+	if !m.IsValid() {
+		return nil, errors.Join(cn.ErrNotSubmitted, fmt.Errorf("unsupported SDK action %s.%s", product, method))
+	}
+	args := []reflect.Value{reflect.ValueOf(ctx)}
+	if m.Type().NumIn() == 3 {
+		req, e := decodeRequest(m.Type().In(1), params)
+		if e != nil {
+			return nil, errors.Join(cn.ErrNotSubmitted, e)
+		}
+		args = append(args, req)
+	} else if m.Type().NumIn() != 2 || len(params) != 0 {
+		return nil, errors.Join(cn.ErrNotSubmitted, errors.New("unexpected SDK signature"))
+	}
+	args = append(args, reflect.ValueOf(runtimeOptions()))
+	ret := m.Call(args)
+	if !ret[1].IsNil() {
+		sdkErr, ok := reflect.TypeAssert[error](ret[1])
+		if !ok {
+			return nil, errors.New("unexpected SDK error response")
+		}
+		return nil, safeCloudError(sdkErr)
+	}
+	if ret[0].IsNil() {
+		return nil, errors.New("empty SDK response")
+	}
+	body := ret[0].Elem().FieldByName("Body")
+	if !body.IsValid() || body.IsNil() {
+		return nil, errors.New("empty SDK response body")
+	}
+	raw, err := json.Marshal(body.Interface())
+	if err != nil {
+		return nil, errors.New("invalid SDK response")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var result map[string]any
+	if err = dec.Decode(&result); err != nil {
+		return nil, errors.New("invalid SDK response shape")
+	}
+	preserveEmptyLists(body, result)
+	return result, nil
+}
+func coverageStatus(err error) string {
+	if e, ok := errors.AsType[CloudError](err); ok {
+		code := strings.ToLower(e.Code)
+		switch {
+		case strings.Contains(code, "forbidden") || strings.Contains(code, "unauthoriz") || strings.Contains(code, "nopermission"):
+			return "denied"
+		case strings.Contains(code, "notopen") || strings.Contains(code, "notactivated"):
+			return "not_enabled"
+		case strings.Contains(code, "unsupported") || strings.Contains(code, "invalidaction.notfound"):
+			return "unsupported"
+		}
+	}
+	return "failed"
+}
+
+// Validate checks the required parameters and generated request model before submission.
+func (s *SDK) Validate(product, method string, params map[string]any) error {
+	if e := requiredParameters(product, method, params); e != nil {
+		return e
+	}
+	c, e := newClient(product, s.config(""))
+	if e != nil {
+		return e
+	}
+	m := reflect.ValueOf(c).MethodByName(method + "WithContext")
+	if !m.IsValid() {
+		return fmt.Errorf("unavailable SDK operation %s.%s", product, method)
+	}
+	if m.Type().NumIn() == 2 && len(params) == 0 {
+		return nil
+	}
+	if m.Type().NumIn() != 3 {
+		return errors.New("unexpected SDK request shape")
+	}
+	req, e := decodeRequest(m.Type().In(1), params)
+	if e != nil {
+		return e
+	}
+	if valid, ok := reflect.TypeAssert[interface{ Validate() error }](req); ok {
+		if valid.Validate() != nil {
+			return fmt.Errorf("invalid %s parameters", method)
+		}
+	}
+	return nil
+}
+
+func (s *SDK) config(region string) *openapi.Config {
+	if region == "" {
+		region = s.profile.GlobalRegion
+	}
+	if region == "" {
+		region = "cn-hangzhou"
+	}
+	return (&openapi.Config{}).SetCredential(s.credential).SetRegionId(region).SetConnectTimeout(5000).SetReadTimeout(20000)
+}
+
 func (s *SDK) checkIdentity(ctx context.Context) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -195,211 +422,6 @@ func (s *SDK) client(ctx context.Context, product, account, region string) (any,
 	}
 	return c, err
 }
-func newClient(p string, c *openapi.Config) (any, error) {
-	switch p {
-	case "vpc":
-		return vpc.NewClient(c)
-	case "cbn":
-		return cbn.NewClient(c)
-	case "cloudfw":
-		return fw.NewClient(c)
-	case "slb":
-		return slb.NewClient(c)
-	case "alb":
-		return alb.NewClient(c)
-	case "nlb":
-		return nlb.NewClient(c)
-	case "cas":
-		return cas.NewClient(c)
-	case "cdn":
-		return cdn.NewClient(c)
-	case "dcdn":
-		return dcdn.NewClient(c)
-	case "esa":
-		return esa.NewClient(c)
-	default:
-		return nil, fmt.Errorf("unknown product %q", p)
-	}
-}
-
-// API errors may echo credentials or request parameters. Persist only the
-// structured error code, never an upstream request/response dump.
-type CloudError struct{ Code string }
-
-func (e CloudError) Error() string { return "Aliyun API: " + e.Code }
-
-var codePattern = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_.-]{0,127}$")
-
-func safeCloudError(e error) error {
-	if errors.Is(e, context.Canceled) || errors.Is(e, context.DeadlineExceeded) {
-		return e
-	}
-	var ce interface{ GetCode() *string }
-	if errors.As(e, &ce) && ce.GetCode() != nil && codePattern.MatchString(*ce.GetCode()) {
-		return CloudError{*ce.GetCode()}
-	}
-	return CloudError{"RequestFailed"}
-}
-func decodeRequest(t reflect.Type, params map[string]any) (reflect.Value, error) {
-	req := reflect.New(t.Elem())
-	normalized := clone(params)
-	for key, v := range normalized {
-		f, ok := t.Elem().FieldByName(key)
-		if !ok {
-			return req, fmt.Errorf("unknown %s parameter %q", t.Elem().Name(), key)
-		}
-		typ := f.Type
-		if typ.Kind() == reflect.Pointer {
-			typ = typ.Elem()
-		}
-		if str, ok := v.(string); ok {
-			switch typ.Kind() {
-			case reflect.Int, reflect.Int32, reflect.Int64:
-				n, e := strconv.ParseInt(str, 10, typ.Bits())
-				if e != nil {
-					return req, fmt.Errorf("invalid numeric %s", key)
-				}
-				normalized[key] = n
-			case reflect.Uint, reflect.Uint32, reflect.Uint64:
-				n, e := strconv.ParseUint(str, 10, typ.Bits())
-				if e != nil {
-					return req, fmt.Errorf("invalid numeric %s", key)
-				}
-				normalized[key] = n
-			case reflect.Bool:
-				if str != "true" && str != "false" {
-					return req, fmt.Errorf("invalid boolean %s", key)
-				}
-				normalized[key] = str == "true"
-			}
-		}
-		if typ.Kind() == reflect.String {
-			switch v.(type) {
-			case int, int64, json.Number:
-				normalized[key] = scalar(v)
-			}
-		}
-	}
-	raw, err := json.Marshal(normalized)
-	if err != nil {
-		return req, err
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err = dec.Decode(req.Interface()); err != nil {
-		return req, fmt.Errorf("invalid %s request fields or types", t.Elem().Name())
-	}
-	return req, nil
-}
-
-// The generated Go models type-check parameters but do not consistently
-// encode API Explorer's required fields. The catalogue records those fields
-// for supported mutations. Conditional product rules remain in the adapter.
-func requiredParameters(product, method string, params map[string]any) error {
-	for _, name := range productPermissions[product].Required[method] {
-		v := params[name]
-		if v == nil || v == "" {
-			return fmt.Errorf("%s.%s requires %s", product, method, name)
-		}
-	}
-	return nil
-}
-
-func (s *SDK) Call(ctx context.Context, product, account, region, method string, params map[string]any) (map[string]any, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, errors.Join(cn.ErrNotSubmitted, err)
-	}
-	if err := requiredParameters(product, method, params); err != nil {
-		return nil, errors.Join(cn.ErrNotSubmitted, err)
-	}
-	c, err := s.client(ctx, product, account, region)
-	if err != nil {
-		return nil, errors.Join(cn.ErrNotSubmitted, err)
-	}
-	m := reflect.ValueOf(c).MethodByName(method + "WithContext")
-	if !m.IsValid() {
-		return nil, errors.Join(cn.ErrNotSubmitted, fmt.Errorf("unsupported SDK action %s.%s", product, method))
-	}
-	args := []reflect.Value{reflect.ValueOf(ctx)}
-	if m.Type().NumIn() == 3 {
-		req, e := decodeRequest(m.Type().In(1), params)
-		if e != nil {
-			return nil, errors.Join(cn.ErrNotSubmitted, e)
-		}
-		args = append(args, req)
-	} else if m.Type().NumIn() != 2 || len(params) != 0 {
-		return nil, errors.Join(cn.ErrNotSubmitted, errors.New("unexpected SDK signature"))
-	}
-	args = append(args, reflect.ValueOf(runtimeOptions()))
-	ret := m.Call(args)
-	if !ret[1].IsNil() {
-		return nil, safeCloudError(ret[1].Interface().(error))
-	}
-	if ret[0].IsNil() {
-		return nil, errors.New("empty SDK response")
-	}
-	body := ret[0].Elem().FieldByName("Body")
-	if !body.IsValid() || body.IsNil() {
-		return nil, errors.New("empty SDK response body")
-	}
-	raw, err := json.Marshal(body.Interface())
-	if err != nil {
-		return nil, errors.New("invalid SDK response")
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var result map[string]any
-	if err = dec.Decode(&result); err != nil {
-		return nil, errors.New("invalid SDK response shape")
-	}
-	preserveEmptyLists(body, result)
-	return result, nil
-}
-func coverageStatus(err error) string {
-	var e CloudError
-	if errors.As(err, &e) {
-		code := strings.ToLower(e.Code)
-		switch {
-		case strings.Contains(code, "forbidden") || strings.Contains(code, "unauthoriz") || strings.Contains(code, "nopermission"):
-			return "denied"
-		case strings.Contains(code, "notopen") || strings.Contains(code, "notactivated"):
-			return "not_enabled"
-		case strings.Contains(code, "unsupported") || strings.Contains(code, "invalidaction.notfound"):
-			return "unsupported"
-		}
-	}
-	return "failed"
-}
-
-func (s *SDK) Validate(product, method string, params map[string]any) error {
-	if e := requiredParameters(product, method, params); e != nil {
-		return e
-	}
-	c, e := newClient(product, s.config(""))
-	if e != nil {
-		return e
-	}
-	m := reflect.ValueOf(c).MethodByName(method + "WithContext")
-	if !m.IsValid() {
-		return fmt.Errorf("unavailable SDK operation %s.%s", product, method)
-	}
-	if m.Type().NumIn() == 2 && len(params) == 0 {
-		return nil
-	}
-	if m.Type().NumIn() != 3 {
-		return errors.New("unexpected SDK request shape")
-	}
-	req, e := decodeRequest(m.Type().In(1), params)
-	if e != nil {
-		return e
-	}
-	if valid, ok := req.Interface().(interface{ Validate() error }); ok {
-		if valid.Validate() != nil {
-			return fmt.Errorf("invalid %s parameters", method)
-		}
-	}
-	return nil
-}
 
 // encoding/json's omitempty erases a successfully read, explicitly empty SDK
 // collection. Retain that distinction from an absent collection during discovery.
@@ -414,19 +436,16 @@ func preserveEmptyLists(value reflect.Value, m map[string]any) {
 		return
 	}
 	t := value.Type()
-	for i := 0; i < t.NumField(); i++ {
+	for i := range t.NumField() {
 		meta := t.Field(i)
-		key := strings.Split(meta.Tag.Get("json"), ",")[0]
+		key, _, _ := strings.Cut(meta.Tag.Get("json"), ",")
 		if key == "" || key == "-" {
 			continue
 		}
 		v := value.Field(i)
-		switch v.Kind() {
-		case reflect.Slice:
-			if !v.IsNil() && v.Len() == 0 {
-				m[key] = []any{}
-			}
-		case reflect.Pointer:
+		if v.Kind() == reflect.Slice && !v.IsNil() && v.Len() == 0 {
+			m[key] = []any{}
+		} else if v.Kind() == reflect.Pointer {
 			if child, ok := m[key].(map[string]any); ok {
 				preserveEmptyLists(v, child)
 			}

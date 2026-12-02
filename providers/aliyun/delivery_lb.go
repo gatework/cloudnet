@@ -57,74 +57,9 @@ func appNetworkSpecs(product string) []Spec {
 	if product == "nlb" {
 		health.Page = "single"
 	}
-	health.Project = func(r *cn.Resource, _ *cn.Resource, raw map[string]any) []cn.Relation {
-		if _, ok := raw["ServerGroupInfos"].([]any); !ok {
-			return nil
-		}
-		groups := []any{}
-		allChecked := len(objectsOf(raw["ServerGroupInfos"])) > 0
-		unhealthy := 0
-		for _, g := range objectsOf(raw["ServerGroupInfos"]) {
-			group := map[string]any{}
-			for _, k := range []string{"ServerGroupId", "ActionType", "HealthCheckEnabled", "HeathCheckEnabled"} {
-				if v, ok := g[k]; ok {
-					group[k] = v
-				}
-			}
-			servers := []any{}
-			for _, item := range objectsOf(g["NonNormalServers"]) {
-				bad := map[string]any{}
-				for _, k := range []string{"Port", "ServerId", "ServerIp", "Status"} {
-					if v, ok := item[k]; ok {
-						bad[k] = v
-					}
-				}
-				servers = append(servers, bad)
-			}
-			if _, ok := g["NonNormalServers"].([]any); ok {
-				group["NonNormalServers"] = servers
-				unhealthy += len(servers)
-			} else {
-				allChecked = false
-			}
-			enabled := scalar(g["HealthCheckEnabled"])
-			if enabled == "" {
-				enabled = scalar(g["HeathCheckEnabled"])
-			}
-			if enabled != "true" && enabled != "on" {
-				allChecked = false
-			}
-			groups = append(groups, group)
-		}
-		r.Fields["ServerGroupInfos"] = groups
-		if allChecked {
-			r.Fields["UnhealthyMemberCount"] = unhealthy
-		}
-		return nil
-	}
+	health.Project = projectLBHealth
 	trust := spec(product+"-client-trust", "GetListenerAttribute", ".", "ListenerId", "", "ListenerStatus", "CaEnabled ListenerId")
-	trust.Page = "single"
-	trust.ParentKind, trust.ParentParam, trust.ParentApplies = listener.Kind, "ListenerId", protos(tlsProtocols...)
-	if product == "alb" {
-		trust.ParentApplies = protos("HTTPS")
-	}
-	trust.Project = func(r *cn.Resource, parent *cn.Resource, raw map[string]any) []cn.Relation {
-		key := "CaCertificates"
-		if product == "nlb" {
-			key = "CaCertificateIds"
-		}
-		ca := certificateIDs(raw[key])
-		r.Fields["CaCertificateIds"] = ca
-		var links []cn.Relation
-		for _, id := range ca {
-			copy := cn.Resource{Ref: r.Ref, Fields: map[string]any{"CertificateId": id}}
-			for _, rel := range parentCertificateLink(&copy, nil, nil) {
-				rel.Kind = "trusts"
-				links = append(links, rel)
-			}
-		}
-		return links
-	}
+	configureListenerTrust(&trust, product, listener.Kind, tlsProtocols)
 	specs := []Spec{lb, listener, group, member, cert, health, trust}
 	if product == "alb" {
 		rule := spec("alb-rule", "ListRules", "Rules", "RuleId", "RuleName", "RuleStatus", "RuleName RuleStatus Direction ListenerId LoadBalancerId Priority")
@@ -134,6 +69,21 @@ func appNetworkSpecs(product string) []Spec {
 		specs = append(specs, rule)
 	}
 	return specs
+}
+
+func configureListenerTrust(trust *Spec, product, listenerKind string, tlsProtocols []string) {
+	trust.Page = "single"
+	trust.ParentKind, trust.ParentParam, trust.ParentApplies = listenerKind, "ListenerId", protos(tlsProtocols...)
+	if product == "alb" {
+		trust.ParentApplies = protos("HTTPS")
+	}
+	issuerField := "CaCertificateIds"
+	if product == "alb" {
+		issuerField = "CaCertificates"
+	}
+	trust.Project = func(r *cn.Resource, _ *cn.Resource, raw map[string]any) []cn.Relation {
+		return projectLBTrust(r, raw[issuerField])
+	}
 }
 
 func objectsOf(v any) []map[string]any {
@@ -189,4 +139,64 @@ func albForwardTargets(r *cn.Resource, _ *cn.Resource, raw map[string]any) []cn.
 		r.Fields["Paths"] = paths
 	}
 	return out
+}
+
+func projectLBHealth(r *cn.Resource, _ *cn.Resource, raw map[string]any) []cn.Relation {
+	if _, ok := raw["ServerGroupInfos"].([]any); !ok {
+		return nil
+	}
+	groups := []any{}
+	allChecked := len(objectsOf(raw["ServerGroupInfos"])) > 0
+	unhealthy := 0
+	for _, g := range objectsOf(raw["ServerGroupInfos"]) {
+		group := map[string]any{}
+		for _, k := range []string{"ServerGroupId", "ActionType", "HealthCheckEnabled", "HeathCheckEnabled"} {
+			if v, ok := g[k]; ok {
+				group[k] = v
+			}
+		}
+		servers := []any{}
+		for _, item := range objectsOf(g["NonNormalServers"]) {
+			bad := map[string]any{}
+			for _, k := range []string{"Port", "ServerId", "ServerIp", "Status"} {
+				if v, ok := item[k]; ok {
+					bad[k] = v
+				}
+			}
+			servers = append(servers, bad)
+		}
+		if _, ok := g["NonNormalServers"].([]any); ok {
+			group["NonNormalServers"] = servers
+			unhealthy += len(servers)
+		} else {
+			allChecked = false
+		}
+		enabled := scalar(g["HealthCheckEnabled"])
+		if enabled == "" {
+			enabled = scalar(g["HeathCheckEnabled"])
+		}
+		if enabled != "true" && enabled != "on" {
+			allChecked = false
+		}
+		groups = append(groups, group)
+	}
+	r.Fields["ServerGroupInfos"] = groups
+	if allChecked {
+		r.Fields["UnhealthyMemberCount"] = unhealthy
+	}
+	return nil
+}
+
+func projectLBTrust(r *cn.Resource, value any) []cn.Relation {
+	ca := certificateIDs(value)
+	r.Fields["CaCertificateIds"] = ca
+	var links []cn.Relation
+	for _, id := range ca {
+		certificate := cn.Resource{Ref: r.Ref, Fields: map[string]any{"CertificateId": id}}
+		for _, rel := range parentCertificateLink(&certificate, nil, nil) {
+			rel.Kind = "trusts"
+			links = append(links, rel)
+		}
+	}
+	return links
 }
