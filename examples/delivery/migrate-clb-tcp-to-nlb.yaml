@@ -1,0 +1,44 @@
+# Dedicated CLB TCP/443. The application terminates TLS; the NLB passes TCP through.
+steps:
+  - id: source
+    check:
+      target: {provider: aliyun, account: '1000000000000001', region: cn-hangzhou, kind: clb-listener, id: lb-source/TCP/443}
+      field: ListenerPort
+      equals: 443
+  - id: group
+    depends_on: [source]
+    check:
+      target: {provider: aliyun, account: '1000000000000001', region: cn-hangzhou, kind: nlb-listener, id: lsn-nlb-tcp}
+      field: ServerGroupId
+      equals: sg-nlb-target
+  - id: passthrough
+    depends_on: [group]
+    check:
+      target: {provider: aliyun, account: '1000000000000001', region: cn-hangzhou, kind: nlb-listener, id: lsn-nlb-tcp}
+      field: ListenerProtocol
+      equals: TCP
+  - id: add-member
+    depends_on: [passthrough]
+    change:
+      action: add-members
+      target: {provider: aliyun, account: '1000000000000001', region: cn-hangzhou, kind: nlb-server-group, id: sg-nlb-target}
+      parameters:
+        Servers: [{ServerId: i-api-service, ServerType: Ecs, Port: 8443, Weight: 100}]
+  - id: healthy
+    depends_on: [add-member]
+    check:
+      target: {provider: aliyun, account: '1000000000000001', region: cn-hangzhou, kind: nlb-listener-health, id: lsn-nlb-tcp}
+      field: UnhealthyMemberCount
+      equals: 0
+  - id: dns
+    depends_on: [healthy]
+    check:
+      target: {provider: aliyun, account: '1000000000000001', kind: dns-cname, id: api.example.com}
+      field: canonical_name
+      equals: assigned-nlb-target.example.net
+  - id: backend-tls
+    depends_on: [dns]
+    check:
+      target: {provider: aliyun, account: '1000000000000001', kind: tls-endpoint, id: 'api.example.com:443'}
+      field: sha256
+      equals: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'

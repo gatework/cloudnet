@@ -1,0 +1,17 @@
+# Alias keys are for CLI selection. Resource references contain the real cloud account ID.
+accounts:
+  network:
+    account: '1111111111111111'
+    regions: [cn-hangzhou, cn-shanghai]
+    certificate_regions: [cn-hangzhou]
+    global_region: cn-hangzhou
+    # The values below are environment variable names.
+    access_key_env: CLOUDNET_NETWORK_AK
+    secret_key_env: CLOUDNET_NETWORK_SK
+    token_env: CLOUDNET_NETWORK_STS_TOKEN
+  application:
+    account: '2222222222222222'
+    regions: [cn-hangzhou]
+    certificate_regions: [cn-hangzhou]
+    # With no explicit credential fields the official credential provider
+    # resolves this profile's identity. The account ID is verified through STS.

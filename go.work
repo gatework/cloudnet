@@ -1,0 +1,11 @@
+go 1.26.0
+
+use (
+	.
+	./cli
+	./providers/aliyun
+)
+
+replace github.com/gatework/cloudnet v0.1.0 => .
+
+replace github.com/gatework/cloudnet/providers/aliyun v0.1.0 => ./providers/aliyun

@@ -1,0 +1,59 @@
+# Dedicated CLB HTTPS listener, one-way TLS, pre-existing ALB/listener/server group.
+steps:
+  - id: source
+    check:
+      target: {provider: aliyun, account: '1000000000000001', region: cn-hangzhou, kind: clb-listener, id: lb-source/HTTPS/443}
+      field: ServerCertificateId
+      equals: clb-local-source-cert
+  - id: add-member
+    depends_on: [source]
+    change:
+      action: add-members
+      target: {provider: aliyun, account: '1000000000000001', region: cn-hangzhou, kind: alb-server-group, id: sg-alb-target}
+      parameters:
+        Servers: [{ServerId: i-order-service, ServerType: Ecs, Port: 8080, Weight: 100}]
+  - id: server-certificate
+    depends_on: [add-member]
+    change:
+      action: set-default-certificate
+      target: {provider: aliyun, account: '1000000000000001', region: cn-hangzhou, kind: alb-listener, id: lsn-alb-https}
+      parameters:
+        Certificates: [{CertificateId: 170001-cn-hangzhou}]
+  - id: trust-mode
+    depends_on: [server-certificate]
+    check:
+      target: {provider: aliyun, account: '1000000000000001', region: cn-hangzhou, kind: alb-client-trust, id: lsn-alb-https}
+      field: CaEnabled
+      equals: false
+  - id: route
+    depends_on: [trust-mode]
+    change:
+      action: create
+      target: {provider: aliyun, account: '1000000000000001', region: cn-hangzhou, kind: alb-rule, id: new-orders}
+      parameters:
+        ListenerId: lsn-alb-https
+        Priority: 100
+        RuleName: orders
+        RuleConditions:
+          - {Type: Host, HostConfig: {Values: [orders.example.com]}}
+          - {Type: Path, PathConfig: {Values: ['/orders/*']}}
+        RuleActions:
+          - {Order: 1, Type: ForwardGroup, ForwardGroupConfig: {ServerGroupTuples: [{ServerGroupId: sg-alb-target, Weight: 100}]}}
+  - id: healthy
+    depends_on: [route]
+    check:
+      target: {provider: aliyun, account: '1000000000000001', region: cn-hangzhou, kind: alb-listener-health, id: lsn-alb-https}
+      field: UnhealthyMemberCount
+      equals: 0
+  - id: dns
+    depends_on: [healthy]
+    check:
+      target: {provider: aliyun, account: '1000000000000001', kind: dns-cname, id: orders.example.com}
+      field: canonical_name
+      equals: assigned-alb-target.example.net
+  - id: tls
+    depends_on: [dns]
+    check:
+      target: {provider: aliyun, account: '1000000000000001', kind: tls-endpoint, id: 'orders.example.com:443'}
+      field: sha256
+      equals: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'

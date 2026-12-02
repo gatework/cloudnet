@@ -1,0 +1,10 @@
+# Replace 0 with the production environment's observed PreSiteVersion.
+steps:
+  - id: rollback
+    change:
+      action: rollback
+      target: {provider: aliyun, account: '1000000000000001', kind: esa-environment, id: '420001/production'}
+      expect:
+        - target: {provider: aliyun, account: '1000000000000001', kind: esa-environment, id: '420001/production'}
+          field: SiteVersion
+          equals: 0

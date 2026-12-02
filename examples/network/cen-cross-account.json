@@ -1,0 +1,124 @@
+{
+  "steps": [
+    {
+      "id": "grant",
+      "change": {
+        "target": {
+          "provider": "aliyun",
+          "account": "2222222222222222",
+          "region": "cn-hangzhou",
+          "kind": "vpc",
+          "id": "vpc-spoke-example"
+        },
+        "action": "grant-cen",
+        "parameters": {
+          "InstanceType": "VPC",
+          "CenId": "cen-hub-example",
+          "CenOwnerId": "1111111111111111"
+        }
+      }
+    },
+    {
+      "id": "visible_to_hub",
+      "depends_on": [
+        "grant"
+      ],
+      "check": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "kind": "cen-vpc-grant",
+          "id": "cen-hub-example|2222222222222222|vpc-spoke-example"
+        },
+        "field": "child_instance_owner_id",
+        "equals": "2222222222222222"
+      }
+    },
+    {
+      "id": "attach",
+      "depends_on": [
+        "visible_to_hub"
+      ],
+      "change": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "tr-vpc-attachment",
+          "id": "new-spoke-attachment"
+        },
+        "action": "create",
+        "parameters": {
+          "TransitRouterId": "tr-hub-example",
+          "VpcId": "vpc-spoke-example",
+          "VpcOwnerId": "2222222222222222",
+          "ChargeType": "POSTPAY",
+          "AutoPublishRouteEnabled": false,
+          "TransitRouterAttachmentName": "spoke_example",
+          "ZoneMappings": [
+            {
+              "ZoneId": "cn-hangzhou-h",
+              "VSwitchId": "vsw-spoke-primary-example"
+            },
+            {
+              "ZoneId": "cn-hangzhou-i",
+              "VSwitchId": "vsw-spoke-secondary-example"
+            }
+          ]
+        },
+        "expect": [
+          {
+            "target": {
+              "provider": "aliyun",
+              "account": "1111111111111111",
+              "region": "cn-hangzhou",
+              "kind": "tr-vpc-attachment",
+              "id": "$result"
+            },
+            "field": "state",
+            "equals": "Attached"
+          }
+        ]
+      }
+    },
+    {
+      "id": "associate",
+      "depends_on": [
+        "attach"
+      ],
+      "change": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "tr-route-table",
+          "id": "vtb-hub-example"
+        },
+        "action": "associate",
+        "parameters": {
+          "TransitRouterAttachmentId": "$step.attach.resource_id"
+        }
+      }
+    },
+    {
+      "id": "propagate",
+      "depends_on": [
+        "attach",
+        "associate"
+      ],
+      "change": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "tr-route-table",
+          "id": "vtb-hub-example"
+        },
+        "action": "enable-propagation",
+        "parameters": {
+          "TransitRouterAttachmentId": "$step.attach.resource_id"
+        }
+      }
+    }
+  ]
+}

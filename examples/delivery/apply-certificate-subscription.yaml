@@ -1,0 +1,17 @@
+steps:
+  - id: prepare
+    change:
+      target: {provider: aliyun, account: "1111111111111111", region: cn-hangzhou, kind: certificate-instance, id: cas_dv-cn-example}
+      action: prepare-application
+      parameters:
+        Domain: shop.example.test
+        CertificateName: shop-public
+        ValidationMethod: DNS
+        KeyAlgorithm: RSA_2048
+        GenerateCsrMethod: online
+        ContactIdList: [12345]
+  - id: apply
+    depends_on: [prepare]
+    change:
+      target: {provider: aliyun, account: "1111111111111111", region: cn-hangzhou, kind: certificate-instance, id: cas_dv-cn-example}
+      action: apply-certificate

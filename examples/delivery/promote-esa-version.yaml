@@ -1,0 +1,17 @@
+# After business verification in dev: example native version 3. The next environment is production.
+# If there is an intermediate canary environment, promote to it and verify first.
+steps:
+  - id: verified-test-release
+    check:
+      target: {provider: aliyun, account: '1000000000000001', kind: esa-environment, id: '420001/dev'}
+      field: SiteVersion
+      equals: 3
+  - id: promote
+    depends_on: [verified-test-release]
+    change:
+      action: promote
+      target: {provider: aliyun, account: '1000000000000001', kind: esa-environment, id: '420001/dev'}
+      expect:
+        - target: {provider: aliyun, account: '1000000000000001', kind: esa-environment, id: '420001/production'}
+          field: SiteVersion
+          equals: 3

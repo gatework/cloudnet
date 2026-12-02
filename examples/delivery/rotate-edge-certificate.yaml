@@ -1,0 +1,19 @@
+# Example account ID and names. Replace the fingerprint with the new leaf SHA-256.
+steps:
+  - id: import
+    change:
+      action: import
+      target: {provider: aliyun, account: '1000000000000001', region: cn-hangzhou, kind: certificate, id: new-www-2026}
+      parameters: {Name: www-rotation, Cert: 'env:CLOUDNET_SERVER_CHAIN', Key: 'env:CLOUDNET_SERVER_KEY'}
+  - id: bind
+    depends_on: [import]
+    change:
+      action: set-certificate
+      target: {provider: aliyun, account: '1000000000000001', kind: cdn-domain, id: www.example.com}
+      parameters: {SSLProtocol: 'on', CertType: cas, CertRegion: cn-hangzhou, CertId: '$step.import.resource_id'}
+  - id: public-tls
+    depends_on: [bind]
+    check:
+      target: {provider: aliyun, account: '1000000000000001', kind: tls-endpoint, id: 'www.example.com:443'}
+      field: sha256
+      equals: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'

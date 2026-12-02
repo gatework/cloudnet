@@ -1,0 +1,90 @@
+{
+  "steps": [
+    {
+      "id": "old_route_binding",
+      "check": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "vswitch",
+          "id": "vsw-app-old-example"
+        },
+        "field": "route_table_id",
+        "equals": "vtb-app-example"
+      }
+    },
+    {
+      "id": "provision",
+      "depends_on": [
+        "old_route_binding"
+      ],
+      "change": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "vswitch",
+          "id": "new-app-vswitch"
+        },
+        "action": "create",
+        "parameters": {
+          "VpcId": "vpc-app-example",
+          "ZoneId": "cn-hangzhou-h",
+          "CidrBlock": "10.10.2.0/24",
+          "VSwitchName": "app_replacement"
+        },
+        "expect": [
+          {
+            "target": {
+              "provider": "aliyun",
+              "account": "1111111111111111",
+              "region": "cn-hangzhou",
+              "kind": "vswitch",
+              "id": "$result"
+            },
+            "field": "state",
+            "equals": "Available"
+          }
+        ]
+      }
+    },
+    {
+      "id": "bind_table",
+      "depends_on": [
+        "provision"
+      ],
+      "change": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "route-table",
+          "id": "vtb-app-example"
+        },
+        "action": "associate",
+        "parameters": {
+          "VSwitchId": "$step.provision.resource_id"
+        }
+      }
+    },
+    {
+      "id": "verify_network",
+      "depends_on": [
+        "provision",
+        "bind_table"
+      ],
+      "check": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "vswitch",
+          "id": "$step.provision.resource_id"
+        },
+        "field": "route_table_id",
+        "equals": "vtb-app-example"
+      }
+    }
+  ]
+}

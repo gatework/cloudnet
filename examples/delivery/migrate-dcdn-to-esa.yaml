@@ -1,0 +1,60 @@
+# Example for an already active CNAME-access ESA site. Replace all identifiers/hosts.
+steps:
+  - id: destination-active
+    check:
+      target: {provider: aliyun, account: '1000000000000001', kind: esa-site, id: '420001'}
+      field: state
+      equals: active
+  - id: record
+    depends_on: [destination-active]
+    change:
+      action: create
+      target: {provider: aliyun, account: '1000000000000001', kind: esa-record, id: new-www}
+      parameters:
+        SiteId: 420001
+        RecordName: www.example.com
+        Type: CNAME
+        SourceType: Domain
+        Data: {Value: alb-origin.example.net}
+        Proxied: true
+        Ttl: 300
+      expect:
+        - target: {provider: aliyun, account: '1000000000000001', kind: esa-record, id: '$result'}
+          field: Origin
+          equals: alb-origin.example.net
+  - id: origin-policy
+    depends_on: [record]
+    change:
+      action: create-origin-rule
+      target: {provider: aliyun, account: '1000000000000001', kind: esa-site, id: '420001'}
+      parameters:
+        RuleName: www-to-alb
+        Rule: '(http.host eq "www.example.com")'
+        RuleEnable: 'on'
+        OriginHost: www.example.com
+        OriginSni: www.example.com
+        OriginScheme: https
+        OriginVerify: 'on'
+  - id: install
+    depends_on: [origin-policy]
+    change:
+      action: install-certificate
+      target: {provider: aliyun, account: '1000000000000001', kind: esa-site, id: '420001'}
+      parameters: {Type: cas, CasId: 170001, Region: cn-hangzhou, Name: www-managed}
+  - id: dns-cutover
+    depends_on: [install]
+    check:
+      target: {provider: aliyun, account: '1000000000000001', kind: dns-cname, id: www.example.com}
+      field: canonical_name
+      equals: assigned-destination.esa.example.net
+  - id: public-tls
+    depends_on: [dns-cutover]
+    check:
+      target: {provider: aliyun, account: '1000000000000001', kind: tls-endpoint, id: 'www.example.com:443'}
+      field: sha256
+      equals: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+  - id: stop-source
+    depends_on: [public-tls]
+    change:
+      action: stop
+      target: {provider: aliyun, account: '1000000000000001', kind: dcdn-domain, id: www.example.com}

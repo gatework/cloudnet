@@ -1,0 +1,43 @@
+{
+  "steps": [
+    {
+      "id": "return_route",
+      "change": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "route-entry",
+          "id": "rte-return-example"
+        },
+        "action": "change-next-hop",
+        "parameters": {
+          "RouteTableId": "vtb-return-example",
+          "NewNextHopType": "NetworkInterface",
+          "NewNextHopId": "eni-return-example"
+        }
+      }
+    },
+    {
+      "id": "forward_route",
+      "depends_on": [
+        "return_route"
+      ],
+      "change": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "route-entry",
+          "id": "rte-forward-example"
+        },
+        "action": "change-next-hop",
+        "parameters": {
+          "RouteTableId": "vtb-forward-example",
+          "NewNextHopType": "NetworkInterface",
+          "NewNextHopId": "eni-forward-example"
+        }
+      }
+    }
+  ]
+}

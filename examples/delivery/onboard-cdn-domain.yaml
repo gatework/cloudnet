@@ -1,0 +1,18 @@
+# First fetch the public challenge with edge ownership challenge. Publish the TXT in the domain's authoritative zone.
+# Replace account, domain, source address and coverage. Keep DNS pointing at the current service until the new target is ready.
+steps:
+  - id: verified-dns-ownership
+    check:
+      target: {provider: aliyun, account: '1000000000000001', kind: cdn-ownership, id: assets.example.com}
+      field: verified_by
+      equals: dnsCheck
+  - id: add-domain
+    depends_on: [verified-dns-ownership]
+    change:
+      action: create
+      target: {provider: aliyun, account: '1000000000000001', kind: cdn-domain, id: assets.example.com}
+      parameters:
+        DomainName: assets.example.com
+        CdnType: web
+        Scope: overseas
+        Sources: '[{"content":"origin.example.net","type":"domain","priority":20,"port":443,"weight":100}]'

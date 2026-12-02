@@ -1,0 +1,2 @@
+provider,account,region,kind,id,team,service,environment,cost_center
+aliyun,1111111111111111,cn-hangzhou,certificate,9001,边缘平台组,商城入口,演练,NET-01

@@ -1,0 +1,7 @@
+# Replace both account IDs with distinct STS-verified owners and enable both profiles.
+steps:
+  - id: share
+    change:
+      action: share
+      target: {provider: aliyun, account: '1000000000000001', region: cn-hangzhou, kind: certificate, id: '170001'}
+      parameters: {TargetUserId: '1000000000000002'}

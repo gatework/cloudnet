@@ -1,0 +1,106 @@
+{
+  "steps": [
+    {
+      "id": "cloud_precheck",
+      "change": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "nat-gateway",
+          "id": "ngw-egress-example"
+        },
+        "action": "precheck-firewall",
+        "parameters": {
+          "VpcId": "vpc-egress-example"
+        }
+      }
+    },
+    {
+      "id": "create_closed",
+      "depends_on": [
+        "cloud_precheck"
+      ],
+      "change": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "nat-firewall",
+          "id": "new-egress-firewall"
+        },
+        "action": "create",
+        "parameters": {
+          "NatGatewayId": "ngw-egress-example",
+          "VpcId": "vpc-egress-example",
+          "ProxyName": "egress_example",
+          "FirewallSwitch": "close",
+          "VswitchAuto": "false",
+          "VswitchId": "vsw-firewall-example",
+          "FwVswitchZoneId": "cn-hangzhou-h",
+          "NatRouteEntryList": [
+            {
+              "RouteTableId": "vtb-egress-example",
+              "DestinationCidr": "0.0.0.0/0",
+              "NextHopType": "NatGateway",
+              "NextHopId": "ngw-egress-example"
+            }
+          ]
+        },
+        "expect": [
+          {
+            "target": {
+              "provider": "aliyun",
+              "account": "1111111111111111",
+              "region": "cn-hangzhou",
+              "kind": "nat-firewall",
+              "id": "$result"
+            },
+            "field": "state",
+            "equals": "closed"
+          }
+        ]
+      }
+    },
+    {
+      "id": "enable",
+      "depends_on": [
+        "create_closed"
+      ],
+      "change": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "nat-firewall",
+          "id": "$step.create_closed.resource_id"
+        },
+        "action": "switch",
+        "parameters": {
+          "Switch": "open",
+          "NatRouteEntryList": [
+            {
+              "RouteTableId": "vtb-egress-example",
+              "DestinationCidr": "0.0.0.0/0",
+              "NextHopType": "NatGateway",
+              "NextHopId": "ngw-egress-example"
+            }
+          ]
+        },
+        "expect": [
+          {
+            "target": {
+              "provider": "aliyun",
+              "account": "1111111111111111",
+              "region": "cn-hangzhou",
+              "kind": "nat-firewall",
+              "id": "$step.create_closed.resource_id"
+            },
+            "field": "state",
+            "equals": "normal"
+          }
+        ]
+      }
+    }
+  ]
+}

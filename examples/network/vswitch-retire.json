@@ -1,0 +1,121 @@
+{
+  "steps": [
+    {
+      "id": "retained_is_ready",
+      "check": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "vswitch",
+          "id": "vsw-retain-example"
+        },
+        "field": "state",
+        "equals": "Available"
+      }
+    },
+    {
+      "id": "retained_route",
+      "depends_on": [
+        "retained_is_ready"
+      ],
+      "check": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "vswitch",
+          "id": "vsw-retain-example"
+        },
+        "field": "route_table_id",
+        "equals": "vtb-app-example"
+      }
+    },
+    {
+      "id": "retiring_route",
+      "depends_on": [
+        "retained_route"
+      ],
+      "check": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "vswitch",
+          "id": "vsw-retire-example"
+        },
+        "field": "route_table_id",
+        "equals": "vtb-app-example"
+      }
+    },
+    {
+      "id": "retained_prefix",
+      "depends_on": [
+        "retiring_route"
+      ],
+      "check": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "vswitch",
+          "id": "vsw-retain-example"
+        },
+        "field": "cidr_block",
+        "equals": "10.10.2.0/24"
+      }
+    },
+    {
+      "id": "retiring_prefix",
+      "depends_on": [
+        "retained_prefix"
+      ],
+      "check": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "vswitch",
+          "id": "vsw-retire-example"
+        },
+        "field": "cidr_block",
+        "equals": "10.10.1.0/24"
+      }
+    },
+    {
+      "id": "detach_table",
+      "depends_on": [
+        "retiring_prefix"
+      ],
+      "change": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "route-table",
+          "id": "vtb-app-example"
+        },
+        "action": "disassociate",
+        "parameters": {
+          "VSwitchId": "vsw-retire-example"
+        }
+      }
+    },
+    {
+      "id": "delete_unoccupied",
+      "depends_on": [
+        "detach_table"
+      ],
+      "change": {
+        "target": {
+          "provider": "aliyun",
+          "account": "1111111111111111",
+          "region": "cn-hangzhou",
+          "kind": "vswitch",
+          "id": "vsw-retire-example"
+        },
+        "action": "delete"
+      }
+    }
+  ]
+}

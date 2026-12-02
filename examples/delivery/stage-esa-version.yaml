@@ -1,0 +1,23 @@
+# Existing active site, version management and a first test environment named dev.
+steps:
+  - id: clone
+    change:
+      action: clone
+      target: {provider: aliyun, account: '1000000000000001', kind: esa-version, id: '420001/0'}
+  - id: cache-rule
+    depends_on: [clone]
+    change:
+      action: create-cache-rule
+      target: {provider: aliyun, account: '1000000000000001', kind: esa-site, id: '420001'}
+      parameters:
+        SiteVersion: '$step.clone.resource_id'
+        RuleName: verify-cache-bypass
+        Rule: '(http.host eq "canary.example.com")'
+        RuleEnable: 'on'
+        BypassCache: bypass_all
+  - id: stage
+    depends_on: [clone, cache-rule]
+    change:
+      action: set-version
+      target: {provider: aliyun, account: '1000000000000001', kind: esa-environment, id: '420001/dev'}
+      parameters: {SiteVersion: '$step.clone.resource_id'}

@@ -1,0 +1,2137 @@
+{
+  "alb": {
+    "Methods": {
+      "AddServersToServerGroup": [
+        "alb:AddServersToServerGroup"
+      ],
+      "AssociateAdditionalCertificatesWithListener": [
+        "alb:AssociateAdditionalCertificatesWithListener"
+      ],
+      "CreateListener": [
+        "alb:CreateListener"
+      ],
+      "CreateLoadBalancer": [
+        "alb:CreateLoadBalancer"
+      ],
+      "CreateRule": [
+        "alb:CreateRule"
+      ],
+      "CreateServerGroup": [
+        "alb:CreateServerGroup"
+      ],
+      "DeleteListener": [
+        "alb:DeleteListener"
+      ],
+      "DeleteLoadBalancer": [
+        "alb:DeleteLoadBalancer"
+      ],
+      "DeleteRule": [
+        "alb:DeleteRule"
+      ],
+      "DeleteServerGroup": [
+        "alb:DeleteServerGroup"
+      ],
+      "DissociateAdditionalCertificatesFromListener": [
+        "alb:DissociateAdditionalCertificatesFromListener"
+      ],
+      "GetListenerAttribute": [
+        "alb:GetListenerAttribute"
+      ],
+      "GetListenerHealthStatus": [
+        "alb:GetListenerHealthStatus"
+      ],
+      "GetLoadBalancerAttribute": [
+        "alb:GetLoadBalancerAttribute"
+      ],
+      "ListAsynJobs": [
+        "alb:ListAsynJobs"
+      ],
+      "ListListenerCertificates": [
+        "alb:ListListenerCertificates"
+      ],
+      "ListListeners": [
+        "alb:ListListeners"
+      ],
+      "ListLoadBalancers": [
+        "alb:ListLoadBalancers"
+      ],
+      "ListRules": [
+        "alb:ListRules"
+      ],
+      "ListServerGroupServers": [
+        "alb:ListServerGroupServers"
+      ],
+      "ListServerGroups": [
+        "alb:ListServerGroups"
+      ],
+      "RemoveServersFromServerGroup": [
+        "alb:RemoveServersFromServerGroup"
+      ],
+      "StartListener": [
+        "alb:StartListener"
+      ],
+      "StopListener": [
+        "alb:StopListener"
+      ],
+      "UpdateListenerAttribute": [
+        "alb:UpdateListenerAttribute"
+      ],
+      "UpdateLoadBalancerAttribute": [
+        "alb:UpdateLoadBalancerAttribute"
+      ],
+      "UpdateRuleAttribute": [
+        "alb:UpdateRuleAttribute"
+      ],
+      "UpdateServerGroupAttribute": [
+        "alb:UpdateServerGroupAttribute"
+      ],
+      "UpdateServerGroupServersAttribute": [
+        "alb:UpdateServerGroupServersAttribute"
+      ]
+    },
+    "Product": "Alb",
+    "Required": {
+      "AddServersToServerGroup": [
+        "ServerGroupId",
+        "Servers"
+      ],
+      "AssociateAdditionalCertificatesWithListener": [
+        "Certificates",
+        "ListenerId"
+      ],
+      "CreateListener": [
+        "DefaultActions",
+        "ListenerPort",
+        "ListenerProtocol",
+        "LoadBalancerId"
+      ],
+      "CreateLoadBalancer": [
+        "AddressType",
+        "LoadBalancerBillingConfig",
+        "LoadBalancerEdition",
+        "VpcId",
+        "ZoneMappings"
+      ],
+      "CreateRule": [
+        "ListenerId",
+        "Priority",
+        "RuleActions",
+        "RuleConditions",
+        "RuleName"
+      ],
+      "CreateServerGroup": [
+        "HealthCheckConfig",
+        "ServerGroupName"
+      ],
+      "DeleteListener": [
+        "ListenerId"
+      ],
+      "DeleteLoadBalancer": [
+        "LoadBalancerId"
+      ],
+      "DeleteRule": [
+        "RuleId"
+      ],
+      "DeleteServerGroup": [
+        "ServerGroupId"
+      ],
+      "DissociateAdditionalCertificatesFromListener": [
+        "Certificates",
+        "ListenerId"
+      ],
+      "RemoveServersFromServerGroup": [
+        "ServerGroupId",
+        "Servers"
+      ],
+      "StartListener": [
+        "ListenerId"
+      ],
+      "StopListener": [
+        "ListenerId"
+      ],
+      "UpdateListenerAttribute": [
+        "ListenerId"
+      ],
+      "UpdateLoadBalancerAttribute": [
+        "LoadBalancerId"
+      ],
+      "UpdateRuleAttribute": [
+        "RuleId"
+      ],
+      "UpdateServerGroupAttribute": [
+        "ServerGroupId"
+      ],
+      "UpdateServerGroupServersAttribute": [
+        "ServerGroupId",
+        "Servers"
+      ]
+    },
+    "SDKModule": "github.com/alibabacloud-go/alb-20200616/v2",
+    "SDKVersion": "v2.3.2",
+    "Version": "2020-06-16"
+  },
+  "cas": {
+    "Methods": {
+      "ApplyCertificate": [
+        "yundun-cert:ApplyCertificate"
+      ],
+      "CancelCertificateForPackageRequest": [
+        "yundun-cert:CancelCertificateForPackageRequest"
+      ],
+      "CreateCertificateForPackageRequest": [
+        "yundun-cert:CreateCertificateForPackageRequest"
+      ],
+      "CreateDeploymentJob": [
+        "yundun-cert:CreateDeploymentJob"
+      ],
+      "CreateRollbackTask": [
+        "yundun-cert:CreateRollbackTask"
+      ],
+      "DeleteCsr": [
+        "yundun-cert:DeleteCsr"
+      ],
+      "DeleteDeploymentJob": [
+        "yundun-cert:DeleteDeploymentJob"
+      ],
+      "DeleteUserCertificate": [
+        "yundun-cert:DeleteUserCertificate"
+      ],
+      "DescribeCertificateState": [
+        "yundun-cert:DescribeCertificateState"
+      ],
+      "DescribeDeploymentJob": [
+        "yundun-cert:DescribeDeployment"
+      ],
+      "DescribePackageState": [
+        "yundun-cert:DescribePackageState"
+      ],
+      "GetCertificateDetail": [
+        "yundun-cert:GetCertificateDetail"
+      ],
+      "GetCsrDetail": [
+        "yundun-cert:GetCsrDetail"
+      ],
+      "GetInstanceDetail": [
+        "yundun-cert:GetInstanceDetail"
+      ],
+      "GetUserCertificateDetail": [
+        "yundun-cert:GetUserCertificateDetail"
+      ],
+      "ListCertificates": [
+        "yundun-cert:ListCertificates"
+      ],
+      "ListCsr": [
+        "yundun-cert:ListCsr"
+      ],
+      "ListDeploymentJob": [
+        "yundun-cert:ListDeploymentJob"
+      ],
+      "ListDeploymentJobCert": [
+        "yundun-cert:ListDeploymentJobCert"
+      ],
+      "ListDeploymentJobResource": [
+        "yundun-cert:ListDeploymentJobResource"
+      ],
+      "ListInstances": [
+        "yundun-cert:ListInstances"
+      ],
+      "ListUserCertificateOrder": [
+        "yundun-cert:ListUserCertificateOrder"
+      ],
+      "ListWorkerResource": [
+        "yundun-cert:ListWorkerResource"
+      ],
+      "RenewCertificateOrderForPackageRequest": [
+        "yundun-cert:RenewCertificateOrderForPackageRequest"
+      ],
+      "RevokeCertificate": [
+        "yundun-cert:RevokeCertificate"
+      ],
+      "ShareCertificate": [
+        "yundun-cert:ShareCertificate"
+      ],
+      "UpdateDeploymentJob": [
+        "yundun-cert:UpdateDeploymentJob"
+      ],
+      "UpdateDeploymentJobStatus": [
+        "yundun-cert:UpdateDeploymentJobStatus"
+      ],
+      "UpdateInstance": [
+        "yundun-cert:UpdateInstance"
+      ],
+      "UploadCsr": [
+        "yundun-cert:UploadCsr"
+      ],
+      "UploadUserCertificate": [
+        "yundun-cert:UploadUserCertificate"
+      ]
+    },
+    "Product": "cas",
+    "Required": {
+      "ApplyCertificate": [
+        "InstanceId"
+      ],
+      "CancelCertificateForPackageRequest": [
+        "OrderId"
+      ],
+      "CreateCertificateForPackageRequest": [],
+      "CreateDeploymentJob": [
+        "CertIds",
+        "ContactIds",
+        "JobType",
+        "Name",
+        "ResourceIds"
+      ],
+      "CreateRollbackTask": [
+        "JobId",
+        "WorkerId"
+      ],
+      "DeleteCsr": [
+        "CsrId"
+      ],
+      "DeleteDeploymentJob": [
+        "JobId"
+      ],
+      "DeleteUserCertificate": [
+        "CertId"
+      ],
+      "RenewCertificateOrderForPackageRequest": [
+        "OrderId"
+      ],
+      "RevokeCertificate": [
+        "InstanceId"
+      ],
+      "ShareCertificate": [
+        "CertificateId",
+        "TargetUserId"
+      ],
+      "UpdateDeploymentJob": [
+        "JobId"
+      ],
+      "UpdateDeploymentJobStatus": [
+        "JobId",
+        "Status"
+      ],
+      "UpdateInstance": [
+        "InstanceId"
+      ],
+      "UploadCsr": [
+        "Csr"
+      ],
+      "UploadUserCertificate": [
+        "Name"
+      ]
+    },
+    "SDKModule": "github.com/alibabacloud-go/cas-20200407/v4",
+    "SDKVersion": "v4.7.4",
+    "Version": "2020-04-07"
+  },
+  "cbn": {
+    "Methods": {
+      "AssociateTransitRouterAttachmentWithRouteTable": [
+        "cen:AssociateTransitRouterAttachmentWithRouteTable"
+      ],
+      "CreateCen": [
+        "cen:CreateCen"
+      ],
+      "CreateCenRouteMap": [
+        "cen:CreateCenRouteMap"
+      ],
+      "CreateTransitRouter": [
+        "cen:CreateTransitRouter"
+      ],
+      "CreateTransitRouterPeerAttachment": [
+        "cen:CreateTransitRouterPeerAttachment"
+      ],
+      "CreateTransitRouterRouteEntry": [
+        "cen:CreateTransitRouterRouteEntry"
+      ],
+      "CreateTransitRouterRouteTable": [
+        "cen:CreateTransitRouterRouteTable"
+      ],
+      "CreateTransitRouterVpcAttachment": [
+        "cen:CreateTransitRouterVpcAttachment"
+      ],
+      "DeleteCen": [
+        "cen:DeleteCen"
+      ],
+      "DeleteCenRouteMap": [
+        "cen:DeleteCenRouteMap"
+      ],
+      "DeleteTransitRouter": [
+        "cen:DeleteTransitRouter"
+      ],
+      "DeleteTransitRouterPeerAttachment": [
+        "cen:DeleteTransitRouterPeerAttachment"
+      ],
+      "DeleteTransitRouterRouteEntry": [
+        "cen:DeleteTransitRouterRouteEntry"
+      ],
+      "DeleteTransitRouterRouteTable": [
+        "cen:DeleteTransitRouterRouteTable"
+      ],
+      "DeleteTransitRouterVpcAttachment": [
+        "cen:DeleteTransitRouterVpcAttachment"
+      ],
+      "DescribeCenRegionDomainRouteEntries": [
+        "cen:DescribeCenRegionDomainRouteEntries"
+      ],
+      "DescribeCenRouteMaps": [
+        "cen:DescribeCenRouteMaps"
+      ],
+      "DescribeCens": [
+        "cen:DescribeCens"
+      ],
+      "DescribeGrantRulesToCen": [
+        "cen:DescribeGrantRulesToCen"
+      ],
+      "DisableTransitRouterRouteTablePropagation": [
+        "cen:DisableTransitRouterRouteTablePropagation"
+      ],
+      "DissociateTransitRouterAttachmentFromRouteTable": [
+        "cen:DissociateTransitRouterAttachmentFromRouteTable"
+      ],
+      "EnableTransitRouterRouteTablePropagation": [
+        "cen:EnableTransitRouterRouteTablePropagation"
+      ],
+      "ListTransitRouterPeerAttachments": [
+        "cen:ListTransitRouterPeerAttachments"
+      ],
+      "ListTransitRouterRouteEntries": [
+        "cen:ListTransitRouterRouteEntries"
+      ],
+      "ListTransitRouterRouteTableAssociations": [
+        "cen:ListTransitRouterRouteTableAssociations"
+      ],
+      "ListTransitRouterRouteTablePropagations": [
+        "cen:ListTransitRouterRouteTablePropagations"
+      ],
+      "ListTransitRouterRouteTables": [
+        "cen:ListTransitRouterRouteTables"
+      ],
+      "ListTransitRouterVbrAttachments": [
+        "cen:ListTransitRouterVbrAttachments"
+      ],
+      "ListTransitRouterVpcAttachments": [
+        "cen:ListTransitRouterVpcAttachments"
+      ],
+      "ListTransitRouterVpnAttachments": [
+        "cen:ListTransitRouterVpnAttachments"
+      ],
+      "ListTransitRouters": [
+        "cen:ListTransitRouters"
+      ],
+      "ModifyCenAttribute": [
+        "cen:ModifyCenAttribute"
+      ],
+      "ModifyCenRouteMap": [
+        "cen:ModifyCenRouteMap"
+      ],
+      "ReplaceTransitRouterRouteTableAssociation": [
+        "cen:ReplaceTransitRouterRouteTableAssociation"
+      ],
+      "UpdateTransitRouter": [
+        "cen:UpdateTransitRouter"
+      ],
+      "UpdateTransitRouterPeerAttachmentAttribute": [
+        "cen:UpdateTransitRouterPeerAttachmentAttribute"
+      ],
+      "UpdateTransitRouterRouteEntry": [
+        "cen:UpdateTransitRouterRouteEntry"
+      ],
+      "UpdateTransitRouterRouteTable": [
+        "cen:UpdateTransitRouterRouteTable"
+      ],
+      "UpdateTransitRouterVpcAttachmentAttribute": [
+        "cen:UpdateTransitRouterVpcAttachmentAttribute"
+      ],
+      "UpdateTransitRouterVpcAttachmentZones": [
+        "cen:UpdateTransitRouterVpcAttachmentZones"
+      ]
+    },
+    "Product": "Cbn",
+    "Required": {
+      "AssociateTransitRouterAttachmentWithRouteTable": [
+        "TransitRouterAttachmentId",
+        "TransitRouterRouteTableId"
+      ],
+      "CreateCen": [],
+      "CreateCenRouteMap": [
+        "CenId",
+        "CenRegionId",
+        "MapResult",
+        "Priority",
+        "TransmitDirection"
+      ],
+      "CreateTransitRouter": [
+        "CenId",
+        "RegionId"
+      ],
+      "CreateTransitRouterPeerAttachment": [
+        "PeerTransitRouterId"
+      ],
+      "CreateTransitRouterRouteEntry": [
+        "TransitRouterRouteEntryDestinationCidrBlock",
+        "TransitRouterRouteEntryNextHopType",
+        "TransitRouterRouteTableId"
+      ],
+      "CreateTransitRouterRouteTable": [
+        "TransitRouterId"
+      ],
+      "CreateTransitRouterVpcAttachment": [
+        "VpcId",
+        "ZoneMappings"
+      ],
+      "DeleteCen": [
+        "CenId"
+      ],
+      "DeleteCenRouteMap": [
+        "CenId",
+        "CenRegionId",
+        "RouteMapId"
+      ],
+      "DeleteTransitRouter": [
+        "TransitRouterId"
+      ],
+      "DeleteTransitRouterPeerAttachment": [
+        "TransitRouterAttachmentId"
+      ],
+      "DeleteTransitRouterRouteEntry": [],
+      "DeleteTransitRouterRouteTable": [
+        "TransitRouterRouteTableId"
+      ],
+      "DeleteTransitRouterVpcAttachment": [
+        "TransitRouterAttachmentId"
+      ],
+      "DisableTransitRouterRouteTablePropagation": [
+        "TransitRouterAttachmentId",
+        "TransitRouterRouteTableId"
+      ],
+      "DissociateTransitRouterAttachmentFromRouteTable": [
+        "TransitRouterAttachmentId",
+        "TransitRouterRouteTableId"
+      ],
+      "EnableTransitRouterRouteTablePropagation": [
+        "TransitRouterAttachmentId",
+        "TransitRouterRouteTableId"
+      ],
+      "ModifyCenAttribute": [
+        "CenId"
+      ],
+      "ModifyCenRouteMap": [
+        "CenId",
+        "CenRegionId",
+        "MapResult",
+        "Priority",
+        "RouteMapId"
+      ],
+      "ReplaceTransitRouterRouteTableAssociation": [
+        "TransitRouterAttachmentId",
+        "TransitRouterRouteTableId"
+      ],
+      "UpdateTransitRouter": [
+        "RegionId",
+        "TransitRouterId"
+      ],
+      "UpdateTransitRouterPeerAttachmentAttribute": [
+        "TransitRouterAttachmentId"
+      ],
+      "UpdateTransitRouterRouteEntry": [
+        "TransitRouterRouteEntryId"
+      ],
+      "UpdateTransitRouterRouteTable": [
+        "TransitRouterRouteTableId"
+      ],
+      "UpdateTransitRouterVpcAttachmentAttribute": [
+        "TransitRouterAttachmentId"
+      ],
+      "UpdateTransitRouterVpcAttachmentZones": [
+        "TransitRouterAttachmentId"
+      ]
+    },
+    "SDKModule": "github.com/alibabacloud-go/cbn-20170912/v2",
+    "SDKVersion": "v2.5.2",
+    "Version": "2017-09-12"
+  },
+  "cdn": {
+    "Methods": {
+      "AddCdnDomain": [
+        "cdn:AddCdnDomain"
+      ],
+      "BatchSetCdnDomainConfig": [
+        "cdn:BatchSetCdnDomainConfig"
+      ],
+      "DeleteCdnDomain": [
+        "cdn:DeleteCdnDomain"
+      ],
+      "DeleteSpecificConfig": [
+        "cdn:DeleteSpecificConfig"
+      ],
+      "DescribeCdnDomainConfigs": [
+        "cdn:DescribeCdnDomainConfigs"
+      ],
+      "DescribeCdnDomainDetail": [
+        "cdn:DescribeCdnDomainDetail"
+      ],
+      "DescribeDomainBpsData": [
+        "cdn:DescribeDomainBpsData"
+      ],
+      "DescribeDomainCertificateInfo": [
+        "cdn:DescribeDomainCertificateInfo"
+      ],
+      "DescribeDomainHitRateData": [
+        "cdn:DescribeDomainHitRateData"
+      ],
+      "DescribeDomainHttpCodeData": [
+        "cdn:DescribeDomainHttpCodeData"
+      ],
+      "DescribeRefreshQuota": [
+        "cdn:DescribeRefreshQuota"
+      ],
+      "DescribeRefreshTasks": [
+        "cdn:DescribeRefreshTasks"
+      ],
+      "DescribeUserDomains": [
+        "cdn:DescribeUserDomains"
+      ],
+      "DescribeVerifyContent": [
+        "cdn:DescribeVerifyContent"
+      ],
+      "ModifyCdnDomain": [
+        "cdn:ModifyCdnDomain"
+      ],
+      "PushObjectCache": [
+        "cdn:PushObjectCache"
+      ],
+      "RefreshObjectCaches": [
+        "cdn:RefreshObjectCaches"
+      ],
+      "SetCdnDomainSSLCertificate": [
+        "cdn:SetCdnDomainSSLCertificate"
+      ],
+      "StartCdnDomain": [
+        "cdn:StartCdnDomain"
+      ],
+      "StopCdnDomain": [
+        "cdn:StopCdnDomain"
+      ]
+    },
+    "Product": "Cdn",
+    "Required": {
+      "AddCdnDomain": [
+        "CdnType",
+        "DomainName",
+        "Sources"
+      ],
+      "BatchSetCdnDomainConfig": [
+        "DomainNames",
+        "Functions"
+      ],
+      "DeleteCdnDomain": [
+        "DomainName"
+      ],
+      "DeleteSpecificConfig": [
+        "ConfigId",
+        "DomainName"
+      ],
+      "ModifyCdnDomain": [
+        "DomainName"
+      ],
+      "PushObjectCache": [
+        "ObjectPath"
+      ],
+      "RefreshObjectCaches": [
+        "ObjectPath"
+      ],
+      "SetCdnDomainSSLCertificate": [
+        "DomainName",
+        "SSLProtocol"
+      ],
+      "StartCdnDomain": [
+        "DomainName"
+      ],
+      "StopCdnDomain": [
+        "DomainName"
+      ]
+    },
+    "SDKModule": "github.com/alibabacloud-go/cdn-20180510/v10",
+    "SDKVersion": "v10.2.0",
+    "Version": "2018-05-10"
+  },
+  "cloudfw": {
+    "Methods": {
+      "AddAddressBook": [
+        "yundun-cloudfirewall:AddAddressBook"
+      ],
+      "AddControlPolicy": [
+        "yundun-cloudfirewall:AddControlPolicy"
+      ],
+      "CreateNatFirewallControlPolicy": [
+        "yundun-cloudfirewall:CreateNatFirewallControlPolicy"
+      ],
+      "CreateNatFirewallPreCheck": [
+        "yundun-cloudfirewall:CreateNatFirewallPreCheck"
+      ],
+      "CreateSecurityProxy": [
+        "yundun-cloudfirewall:CreateSecurityProxy"
+      ],
+      "CreateTrFirewallV2": [
+        "yundun-cloudfirewall:CreateTrFirewallV2"
+      ],
+      "CreateTrFirewallV2RoutePolicy": [
+        "yundun-cloudfirewall:CreateTrFirewallV2RoutePolicy"
+      ],
+      "CreateVpcFirewallCenConfigure": [
+        "yundun-cloudfirewall:CreateVpcFirewallCenConfigure"
+      ],
+      "CreateVpcFirewallControlPolicy": [
+        "yundun-cloudfirewall:CreateVpcFirewallControlPolicy"
+      ],
+      "DeleteAddressBook": [
+        "yundun-cloudfirewall:DeleteAddressBook"
+      ],
+      "DeleteControlPolicy": [
+        "yundun-cloudfirewall:DeleteControlPolicy"
+      ],
+      "DeleteFirewallV2RoutePolicies": [
+        "yundun-cloudfirewall:DeleteFirewallV2RoutePolicies"
+      ],
+      "DeleteNatFirewallControlPolicy": [
+        "yundun-cloudfirewall:DeleteNatFirewallControlPolicy"
+      ],
+      "DeleteSecurityProxy": [
+        "yundun-cloudfirewall:DeleteSecurityProxy"
+      ],
+      "DeleteTrFirewallV2": [
+        "yundun-cloudfirewall:DeleteTrFirewallV2"
+      ],
+      "DeleteVpcFirewallCenConfigure": [
+        "yundun-cloudfirewall:DeleteVpcFirewallCenConfigure"
+      ],
+      "DeleteVpcFirewallControlPolicy": [
+        "yundun-cloudfirewall:DeleteVpcFirewallControlPolicy"
+      ],
+      "DescribeAddressBook": [
+        "yundun-cloudfirewall:DescribeAddressBook"
+      ],
+      "DescribeAssetList": [
+        "yundun-cloudfirewall:DescribeAssetList"
+      ],
+      "DescribeControlPolicy": [
+        "yundun-cloudfirewall:DescribeControlPolicy"
+      ],
+      "DescribeNatFirewallAclGroupList": [
+        "yundun-cloudfirewall:DescribeNatFirewallAclGroupList"
+      ],
+      "DescribeNatFirewallControlPolicy": [
+        "yundun-cloudfirewall:DescribeNatFirewallControlPolicy"
+      ],
+      "DescribeNatFirewallList": [
+        "yundun-cloudfirewall:DescribeNatFirewallList"
+      ],
+      "DescribeNatFirewallPrecheckDetail": [
+        "yundun-cloudfirewall:DescribeNatFirewallPrecheckDetail"
+      ],
+      "DescribeSecurityProxyResources": [
+        "yundun-cloudfirewall:DescribeSecurityProxyResources"
+      ],
+      "DescribeTrFirewallV2RoutePolicyList": [
+        "yundun-cloudfirewall:DescribeTrFirewallV2RoutePolicyList"
+      ],
+      "DescribeTrFirewallsV2Detail": [
+        "yundun-cloudfirewall:DescribeTrFirewallsV2Detail"
+      ],
+      "DescribeTrFirewallsV2List": [
+        "yundun-cloudfirewall:DescribeTrFirewallsV2List"
+      ],
+      "DescribeVpcFirewallAclGroupList": [
+        "yundun-cloudfirewall:DescribeVpcFirewallAclGroupList"
+      ],
+      "DescribeVpcFirewallCenDetail": [
+        "yundun-cloudfirewall:DescribeVpcFirewallCenDetail"
+      ],
+      "DescribeVpcFirewallCenList": [
+        "yundun-cloudfirewall:DescribeVpcFirewallCenList"
+      ],
+      "DescribeVpcFirewallControlPolicy": [
+        "yundun-cloudfirewall:DescribeVpcFirewallControlPolicy"
+      ],
+      "ModifyAddressBook": [
+        "yundun-cloudfirewall:ModifyAddressBook"
+      ],
+      "ModifyControlPolicy": [
+        "yundun-cloudfirewall:ModifyControlPolicy"
+      ],
+      "ModifyControlPolicyPriority": [
+        "yundun-cloudfirewall:ModifyControlPolicyPriority"
+      ],
+      "ModifyNatFirewallControlPolicy": [
+        "yundun-cloudfirewall:ModifyNatFirewallControlPolicy"
+      ],
+      "ModifyNatFirewallControlPolicyPosition": [
+        "yundun-cloudfirewall:ModifyNatFirewallControlPolicyPosition"
+      ],
+      "ModifyTrFirewallV2Configuration": [
+        "yundun-cloudfirewall:ModifyTrFirewallV2Configuration"
+      ],
+      "ModifyTrFirewallV2RoutePolicyScope": [
+        "yundun-cloudfirewall:ModifyTrFirewallV2RoutePolicyScope"
+      ],
+      "ModifyVpcFirewallCenConfigure": [
+        "yundun-cloudfirewall:ModifyVpcFirewallCenConfigure"
+      ],
+      "ModifyVpcFirewallCenSwitchStatus": [
+        "yundun-cloudfirewall:ModifyVpcFirewallCenSwitchStatus"
+      ],
+      "ModifyVpcFirewallControlPolicy": [
+        "yundun-cloudfirewall:ModifyVpcFirewallControlPolicy"
+      ],
+      "ModifyVpcFirewallControlPolicyPosition": [
+        "yundun-cloudfirewall:ModifyVpcFirewallControlPolicyPosition"
+      ],
+      "PutDisableFwSwitch": [
+        "yundun-cloudfirewall:PutDisableFwSwitch"
+      ],
+      "PutEnableFwSwitch": [
+        "yundun-cloudfirewall:PutEnableFwSwitch"
+      ],
+      "SwitchSecurityProxy": [
+        "yundun-cloudfirewall:SwitchSecurityProxy"
+      ],
+      "UpdateSecurityProxy": [
+        "yundun-cloudfirewall:UpdateSecurityProxy"
+      ]
+    },
+    "Product": "Cloudfw",
+    "Required": {
+      "AddAddressBook": [
+        "Description",
+        "GroupName",
+        "GroupType"
+      ],
+      "AddControlPolicy": [
+        "AclAction",
+        "Description",
+        "Destination",
+        "DestinationType",
+        "Direction",
+        "NewOrder",
+        "Proto",
+        "Source",
+        "SourceType"
+      ],
+      "CreateNatFirewallControlPolicy": [
+        "AclAction",
+        "ApplicationNameList",
+        "Description",
+        "Destination",
+        "DestinationType",
+        "Direction",
+        "NatGatewayId",
+        "NewOrder",
+        "Proto",
+        "Source",
+        "SourceType"
+      ],
+      "CreateNatFirewallPreCheck": [
+        "NatGatewayId",
+        "RegionNo",
+        "VpcId"
+      ],
+      "CreateSecurityProxy": [
+        "NatGatewayId",
+        "ProxyName",
+        "RegionNo",
+        "VpcId"
+      ],
+      "CreateTrFirewallV2": [],
+      "CreateTrFirewallV2RoutePolicy": [],
+      "CreateVpcFirewallCenConfigure": [
+        "CenId",
+        "FirewallSwitch",
+        "NetworkInstanceId",
+        "VpcFirewallName",
+        "VpcRegion"
+      ],
+      "CreateVpcFirewallControlPolicy": [
+        "AclAction",
+        "Description",
+        "Destination",
+        "DestinationType",
+        "NewOrder",
+        "Proto",
+        "Source",
+        "SourceType",
+        "VpcFirewallId"
+      ],
+      "DeleteAddressBook": [
+        "GroupUuid"
+      ],
+      "DeleteControlPolicy": [
+        "AclUuid"
+      ],
+      "DeleteFirewallV2RoutePolicies": [],
+      "DeleteNatFirewallControlPolicy": [
+        "AclUuid",
+        "Direction",
+        "NatGatewayId"
+      ],
+      "DeleteSecurityProxy": [
+        "ProxyId"
+      ],
+      "DeleteTrFirewallV2": [],
+      "DeleteVpcFirewallCenConfigure": [
+        "VpcFirewallIdList"
+      ],
+      "DeleteVpcFirewallControlPolicy": [
+        "AclUuid",
+        "VpcFirewallId"
+      ],
+      "ModifyAddressBook": [
+        "Description",
+        "GroupName",
+        "GroupUuid"
+      ],
+      "ModifyControlPolicy": [
+        "AclUuid"
+      ],
+      "ModifyControlPolicyPriority": [
+        "AclUuid",
+        "Order"
+      ],
+      "ModifyNatFirewallControlPolicy": [
+        "AclUuid",
+        "NatGatewayId"
+      ],
+      "ModifyNatFirewallControlPolicyPosition": [
+        "AclUuid",
+        "NatGatewayId",
+        "NewOrder"
+      ],
+      "ModifyTrFirewallV2Configuration": [],
+      "ModifyTrFirewallV2RoutePolicyScope": [
+        "FirewallId",
+        "TrFirewallRoutePolicyId"
+      ],
+      "ModifyVpcFirewallCenConfigure": [
+        "VpcFirewallId",
+        "VpcFirewallName"
+      ],
+      "ModifyVpcFirewallCenSwitchStatus": [
+        "FirewallSwitch",
+        "VpcFirewallId"
+      ],
+      "ModifyVpcFirewallControlPolicy": [
+        "AclUuid",
+        "VpcFirewallId"
+      ],
+      "ModifyVpcFirewallControlPolicyPosition": [
+        "NewOrder",
+        "VpcFirewallId"
+      ],
+      "PutDisableFwSwitch": [],
+      "PutEnableFwSwitch": [],
+      "SwitchSecurityProxy": [
+        "ProxyId",
+        "Switch"
+      ],
+      "UpdateSecurityProxy": [
+        "ProxyId",
+        "ProxyName"
+      ]
+    },
+    "SDKModule": "github.com/alibabacloud-go/cloudfw-20171207/v12",
+    "SDKVersion": "v12.0.0",
+    "Version": "2017-12-07"
+  },
+  "dcdn": {
+    "Methods": {
+      "AddDcdnDomain": [
+        "dcdn:AddDcdnDomain"
+      ],
+      "BatchSetDcdnDomainConfigs": [
+        "dcdn:BatchSetDcdnDomainConfigs"
+      ],
+      "DeleteDcdnDomain": [
+        "dcdn:DeleteDcdnDomain"
+      ],
+      "DeleteDcdnSpecificConfig": [
+        "dcdn:DeleteDcdnSpecificConfig"
+      ],
+      "DescribeDcdnDomainBpsData": [
+        "dcdn:DescribeDcdnDomainBpsData"
+      ],
+      "DescribeDcdnDomainCertificateInfo": [
+        "dcdn:DescribeDcdnDomainCertificateInfo"
+      ],
+      "DescribeDcdnDomainConfigs": [
+        "dcdn:DescribeDcdnDomainConfigs"
+      ],
+      "DescribeDcdnDomainDetail": [
+        "dcdn:DescribeDcdnDomainDetail"
+      ],
+      "DescribeDcdnDomainHitRateData": [
+        "dcdn:DescribeDcdnDomainHitRateData"
+      ],
+      "DescribeDcdnDomainHttpCodeData": [
+        "dcdn:DescribeDcdnDomainHttpCodeData"
+      ],
+      "DescribeDcdnRefreshQuota": [
+        "dcdn:DescribeDcdnRefreshQuota"
+      ],
+      "DescribeDcdnRefreshTasks": [
+        "dcdn:DescribeDcdnRefreshTasks"
+      ],
+      "DescribeDcdnUserDomains": [
+        "dcdn:DescribeDcdnUserDomains"
+      ],
+      "DescribeDcdnVerifyContent": [
+        "dcdn:DescribeDcdnVerifyContent"
+      ],
+      "PreloadDcdnObjectCaches": [
+        "dcdn:PreloadDcdnObjectCaches"
+      ],
+      "RefreshDcdnObjectCaches": [
+        "dcdn:RefreshDcdnObjectCaches"
+      ],
+      "SetDcdnDomainSSLCertificate": [
+        "dcdn:SetDcdnDomainSSLCertificate"
+      ],
+      "StartDcdnDomain": [
+        "dcdn:StartDcdnDomain"
+      ],
+      "StopDcdnDomain": [
+        "dcdn:StopDcdnDomain"
+      ],
+      "UpdateDcdnDomain": [
+        "dcdn:UpdateDcdnDomain"
+      ]
+    },
+    "Product": "dcdn",
+    "Required": {
+      "AddDcdnDomain": [
+        "DomainName"
+      ],
+      "BatchSetDcdnDomainConfigs": [
+        "DomainNames",
+        "Functions"
+      ],
+      "DeleteDcdnDomain": [
+        "DomainName"
+      ],
+      "DeleteDcdnSpecificConfig": [
+        "ConfigId",
+        "DomainName"
+      ],
+      "PreloadDcdnObjectCaches": [
+        "ObjectPath"
+      ],
+      "RefreshDcdnObjectCaches": [
+        "ObjectPath"
+      ],
+      "SetDcdnDomainSSLCertificate": [
+        "DomainName",
+        "SSLProtocol"
+      ],
+      "StartDcdnDomain": [
+        "DomainName"
+      ],
+      "StopDcdnDomain": [
+        "DomainName"
+      ],
+      "UpdateDcdnDomain": [
+        "DomainName"
+      ]
+    },
+    "SDKModule": "github.com/alibabacloud-go/dcdn-20180115/v4",
+    "SDKVersion": "v4.1.0",
+    "Version": "2018-01-15"
+  },
+  "esa": {
+    "Methods": {
+      "ActivateVersionManagement": [
+        "esa:ActivateVersionManagement"
+      ],
+      "ApplyCertificate": [
+        "esa:ApplyCertificate"
+      ],
+      "CloneVersion": [
+        "esa:CloneVersion"
+      ],
+      "CreateCacheRule": [
+        "esa:CreateCacheRule"
+      ],
+      "CreateEnvironment": [
+        "esa:CreateEnvironment"
+      ],
+      "CreateOriginPool": [
+        "esa:CreateOriginPool"
+      ],
+      "CreateOriginRule": [
+        "esa:CreateOriginRule"
+      ],
+      "CreateRecord": [
+        "esa:CreateRecord"
+      ],
+      "CreateSite": [
+        "esa:CreateSite"
+      ],
+      "DeleteCacheRule": [
+        "esa:DeleteCacheRule"
+      ],
+      "DeleteCertificate": [
+        "esa:DeleteCertificate"
+      ],
+      "DeleteEnvironment": [
+        "esa:DeleteEnvironment"
+      ],
+      "DeleteOriginPool": [
+        "esa:DeleteOriginPool"
+      ],
+      "DeleteOriginRule": [
+        "esa:DeleteOriginRule"
+      ],
+      "DeleteRecord": [
+        "esa:DeleteRecord"
+      ],
+      "DeleteSite": [
+        "esa:DeleteSite"
+      ],
+      "DeleteVersion": [
+        "esa:DeleteVersion"
+      ],
+      "DescribePreloadTasks": [
+        "esa:DescribePreloadTasks"
+      ],
+      "DescribePurgeTasks": [
+        "esa:DescribePurgeTasks"
+      ],
+      "DescribeSiteTimeSeriesData": [
+        "esa:DescribeSiteTimeSeriesData"
+      ],
+      "GetPurgeQuota": [
+        "esa:GetPurgeQuota"
+      ],
+      "GetRecord": [
+        "esa:GetRecord"
+      ],
+      "GetSite": [
+        "esa:GetSite"
+      ],
+      "GetSitePause": [
+        "esa:GetSitePause"
+      ],
+      "ListCacheRules": [
+        "esa:ListCacheRules"
+      ],
+      "ListCertificates": [
+        "esa:ListCertificates"
+      ],
+      "ListEnvironments": [
+        "esa:ListEnvironments"
+      ],
+      "ListLoadBalancers": [
+        "esa:ListLoadBalancers"
+      ],
+      "ListOriginPools": [
+        "esa:ListOriginPools"
+      ],
+      "ListOriginRules": [
+        "esa:ListOriginRules"
+      ],
+      "ListRecords": [
+        "esa:ListRecords"
+      ],
+      "ListSites": [
+        "esa:ListSites"
+      ],
+      "ListVersions": [
+        "esa:ListVersions"
+      ],
+      "PreloadCaches": [
+        "esa:PreloadCaches"
+      ],
+      "PurgeCaches": [
+        "esa:PurgeCaches"
+      ],
+      "RecoverSite": [
+        "esa:RecoverSite"
+      ],
+      "RollbackEnvironmentVersion": [
+        "esa:RollbackEnvironmentVersion"
+      ],
+      "SetCertificate": [
+        "esa:SetCertificate"
+      ],
+      "StopSite": [
+        "esa:StopSite"
+      ],
+      "UpdateCacheRule": [
+        "esa:UpdateCacheRule"
+      ],
+      "UpdateConfigSequence": [
+        "esa:UpdateConfigSequence"
+      ],
+      "UpdateEnvironment": [
+        "esa:UpdateEnvironment"
+      ],
+      "UpdateEnvironmentVersion": [
+        "esa:UpdateEnvironmentVersion"
+      ],
+      "UpdateOriginPool": [
+        "esa:UpdateOriginPool"
+      ],
+      "UpdateOriginRule": [
+        "esa:UpdateOriginRule"
+      ],
+      "UpdateRecord": [
+        "esa:UpdateRecord"
+      ],
+      "UpdateSiteCoverage": [
+        "esa:UpdateSiteCoverage"
+      ],
+      "UpdateSitePause": [
+        "esa:UpdateSitePause"
+      ],
+      "UpdateVersionDesc": [
+        "esa:UpdateVersionDesc"
+      ],
+      "UpgradeEnvironmentVersion": [
+        "esa:UpgradeEnvironmentVersion"
+      ],
+      "VerifySite": [
+        "esa:VerifySite"
+      ]
+    },
+    "Product": "ESA",
+    "Required": {
+      "ActivateVersionManagement": [
+        "SiteId"
+      ],
+      "ApplyCertificate": [
+        "Domains",
+        "SiteId"
+      ],
+      "CloneVersion": [
+        "SiteId",
+        "SiteVersion"
+      ],
+      "CreateCacheRule": [
+        "SiteId"
+      ],
+      "CreateEnvironment": [
+        "EnvironmentName",
+        "NextEnvironmentName",
+        "Rule",
+        "SiteId"
+      ],
+      "CreateOriginPool": [
+        "Name",
+        "SiteId"
+      ],
+      "CreateOriginRule": [
+        "SiteId"
+      ],
+      "CreateRecord": [
+        "Data",
+        "RecordName",
+        "SiteId",
+        "Ttl",
+        "Type"
+      ],
+      "CreateSite": [
+        "AccessType",
+        "Coverage",
+        "InstanceId",
+        "SiteName"
+      ],
+      "DeleteCacheRule": [
+        "ConfigId",
+        "SiteId"
+      ],
+      "DeleteCertificate": [
+        "Id",
+        "SiteId"
+      ],
+      "DeleteEnvironment": [
+        "EnvironmentName",
+        "SiteId"
+      ],
+      "DeleteOriginPool": [
+        "Id",
+        "SiteId"
+      ],
+      "DeleteOriginRule": [
+        "ConfigId",
+        "SiteId"
+      ],
+      "DeleteRecord": [
+        "RecordId"
+      ],
+      "DeleteSite": [
+        "SiteId"
+      ],
+      "DeleteVersion": [
+        "SiteId",
+        "SiteVersion"
+      ],
+      "PreloadCaches": [],
+      "PurgeCaches": [
+        "SiteId",
+        "Type"
+      ],
+      "RecoverSite": [
+        "SiteId"
+      ],
+      "RollbackEnvironmentVersion": [
+        "EnvironmentName",
+        "SiteId"
+      ],
+      "SetCertificate": [
+        "SiteId",
+        "Type"
+      ],
+      "StopSite": [
+        "SiteId"
+      ],
+      "UpdateCacheRule": [
+        "ConfigId",
+        "SiteId"
+      ],
+      "UpdateConfigSequence": [
+        "ConfigId",
+        "Sequence",
+        "SiteId"
+      ],
+      "UpdateEnvironment": [
+        "EnvironmentName",
+        "ReadOnly",
+        "Rule",
+        "SiteId"
+      ],
+      "UpdateEnvironmentVersion": [
+        "EnvironmentName",
+        "SiteId",
+        "SiteVersion"
+      ],
+      "UpdateOriginPool": [
+        "Id",
+        "SiteId"
+      ],
+      "UpdateOriginRule": [
+        "ConfigId",
+        "SiteId"
+      ],
+      "UpdateRecord": [
+        "Data",
+        "RecordId"
+      ],
+      "UpdateSiteCoverage": [
+        "Coverage",
+        "SiteId"
+      ],
+      "UpdateSitePause": [
+        "Paused",
+        "SiteId"
+      ],
+      "UpdateVersionDesc": [
+        "Description",
+        "SiteId",
+        "SiteVersion"
+      ],
+      "UpgradeEnvironmentVersion": [
+        "EnvironmentName",
+        "SiteId"
+      ],
+      "VerifySite": [
+        "SiteId"
+      ]
+    },
+    "SDKModule": "github.com/alibabacloud-go/esa-20240910/v3",
+    "SDKVersion": "v3.14.2",
+    "Version": "2024-09-10"
+  },
+  "nlb": {
+    "Methods": {
+      "AddServersToServerGroup": [
+        "nlb:AddServersToServerGroup"
+      ],
+      "AssociateAdditionalCertificatesWithListener": [
+        "nlb:AssociateAdditionalCertificatesWithListener"
+      ],
+      "CreateListener": [
+        "nlb:CreateListener"
+      ],
+      "CreateLoadBalancer": [
+        "nlb:CreateLoadBalancer"
+      ],
+      "CreateServerGroup": [
+        "nlb:CreateServerGroup"
+      ],
+      "DeleteListener": [
+        "nlb:DeleteListener"
+      ],
+      "DeleteLoadBalancer": [
+        "nlb:DeleteLoadBalancer"
+      ],
+      "DeleteServerGroup": [
+        "nlb:DeleteServerGroup"
+      ],
+      "DisassociateAdditionalCertificatesWithListener": [
+        "nlb:DisassociateAdditionalCertificatesWithListener"
+      ],
+      "GetJobStatus": [
+        "nlb:GetJobStatus"
+      ],
+      "GetListenerAttribute": [
+        "nlb:GetListenerAttribute"
+      ],
+      "GetListenerHealthStatus": [
+        "nlb:GetListenerHealthStatus"
+      ],
+      "GetLoadBalancerAttribute": [
+        "nlb:GetLoadBalancerAttribute"
+      ],
+      "ListAsynJobs": [
+        "nlb:ListAsynJobs"
+      ],
+      "ListListenerCertificates": [
+        "nlb:ListListenerCertificates"
+      ],
+      "ListListeners": [
+        "nlb:ListListeners"
+      ],
+      "ListLoadBalancers": [
+        "nlb:ListLoadBalancers"
+      ],
+      "ListServerGroupServers": [
+        "nlb:ListServerGroupServers"
+      ],
+      "ListServerGroups": [
+        "nlb:ListServerGroups"
+      ],
+      "RemoveServersFromServerGroup": [
+        "nlb:RemoveServersFromServerGroup"
+      ],
+      "StartListener": [
+        "nlb:StartListener"
+      ],
+      "StopListener": [
+        "nlb:StopListener"
+      ],
+      "UpdateListenerAttribute": [
+        "nlb:UpdateListenerAttribute"
+      ],
+      "UpdateLoadBalancerAttribute": [
+        "nlb:UpdateLoadBalancerAttribute"
+      ],
+      "UpdateServerGroupAttribute": [
+        "nlb:UpdateServerGroupAttribute"
+      ],
+      "UpdateServerGroupServersAttribute": [
+        "nlb:UpdateServerGroupServersAttribute"
+      ]
+    },
+    "Product": "Nlb",
+    "Required": {
+      "AddServersToServerGroup": [
+        "ServerGroupId",
+        "Servers"
+      ],
+      "AssociateAdditionalCertificatesWithListener": [
+        "AdditionalCertificateIds",
+        "ListenerId"
+      ],
+      "CreateListener": [
+        "ListenerPort",
+        "ListenerProtocol",
+        "LoadBalancerId"
+      ],
+      "CreateLoadBalancer": [
+        "AddressType",
+        "VpcId",
+        "ZoneMappings"
+      ],
+      "CreateServerGroup": [
+        "ServerGroupName",
+        "VpcId"
+      ],
+      "DeleteListener": [
+        "ListenerId"
+      ],
+      "DeleteLoadBalancer": [
+        "LoadBalancerId"
+      ],
+      "DeleteServerGroup": [
+        "ServerGroupId"
+      ],
+      "DisassociateAdditionalCertificatesWithListener": [
+        "AdditionalCertificateIds",
+        "ListenerId"
+      ],
+      "RemoveServersFromServerGroup": [
+        "ServerGroupId",
+        "Servers"
+      ],
+      "StartListener": [
+        "ListenerId"
+      ],
+      "StopListener": [
+        "ListenerId"
+      ],
+      "UpdateListenerAttribute": [
+        "ListenerId"
+      ],
+      "UpdateLoadBalancerAttribute": [
+        "LoadBalancerId"
+      ],
+      "UpdateServerGroupAttribute": [
+        "ServerGroupId"
+      ],
+      "UpdateServerGroupServersAttribute": [
+        "ServerGroupId",
+        "Servers"
+      ]
+    },
+    "SDKModule": "github.com/alibabacloud-go/nlb-20220430/v4",
+    "SDKVersion": "v4.1.4",
+    "Version": "2022-04-30"
+  },
+  "slb": {
+    "Methods": {
+      "AddBackendServers": [
+        "slb:AddBackendServers"
+      ],
+      "AddVServerGroupBackendServers": [
+        "slb:AddVServerGroupBackendServers"
+      ],
+      "CreateDomainExtension": [
+        "slb:CreateDomainExtension"
+      ],
+      "CreateLoadBalancer": [
+        "slb:CreateLoadBalancer"
+      ],
+      "CreateLoadBalancerHTTPListener": [
+        "slb:CreateLoadBalancerHTTPListener"
+      ],
+      "CreateLoadBalancerHTTPSListener": [
+        "slb:CreateLoadBalancerHTTPSListener"
+      ],
+      "CreateLoadBalancerTCPListener": [
+        "slb:CreateLoadBalancerTCPListener"
+      ],
+      "CreateLoadBalancerUDPListener": [
+        "slb:CreateLoadBalancerUDPListener"
+      ],
+      "CreateMasterSlaveServerGroup": [
+        "slb:CreateMasterSlaveServerGroup"
+      ],
+      "CreateRules": [
+        "slb:CreateRules"
+      ],
+      "CreateVServerGroup": [
+        "slb:CreateVServerGroup"
+      ],
+      "DeleteCACertificate": [
+        "slb:DeleteCACertificate"
+      ],
+      "DeleteDomainExtension": [
+        "slb:DeleteDomainExtension"
+      ],
+      "DeleteLoadBalancer": [
+        "slb:DeleteLoadBalancer"
+      ],
+      "DeleteLoadBalancerListener": [
+        "slb:DeleteLoadBalancerListener"
+      ],
+      "DeleteMasterSlaveServerGroup": [
+        "slb:DeleteMasterSlaveServerGroup"
+      ],
+      "DeleteRules": [
+        "slb:DeleteRules"
+      ],
+      "DeleteServerCertificate": [
+        "slb:DeleteServerCertificate"
+      ],
+      "DeleteVServerGroup": [
+        "slb:DeleteVServerGroup"
+      ],
+      "DescribeCACertificates": [
+        "slb:DescribeCACertificates"
+      ],
+      "DescribeDomainExtensions": [
+        "slb:DescribeDomainExtensions"
+      ],
+      "DescribeHealthStatus": [
+        "slb:DescribeHealthStatus"
+      ],
+      "DescribeLoadBalancerAttribute": [
+        "slb:DescribeLoadBalancerAttribute"
+      ],
+      "DescribeLoadBalancerListeners": [
+        "slb:DescribeLoadBalancerListeners"
+      ],
+      "DescribeLoadBalancers": [
+        "slb:DescribeLoadBalancers"
+      ],
+      "DescribeMasterSlaveServerGroupAttribute": [
+        "slb:DescribeMasterSlaveServerGroupAttribute"
+      ],
+      "DescribeMasterSlaveServerGroups": [
+        "slb:DescribeMasterSlaveServerGroups"
+      ],
+      "DescribeRules": [
+        "slb:DescribeRules"
+      ],
+      "DescribeServerCertificates": [
+        "slb:DescribeServerCertificates"
+      ],
+      "DescribeVServerGroupAttribute": [
+        "slb:DescribeVServerGroupAttribute"
+      ],
+      "DescribeVServerGroups": [
+        "slb:DescribeVServerGroups"
+      ],
+      "ModifyVServerGroupBackendServers": [
+        "slb:ModifyVServerGroupBackendServers"
+      ],
+      "RemoveBackendServers": [
+        "slb:RemoveBackendServers"
+      ],
+      "RemoveVServerGroupBackendServers": [
+        "slb:RemoveVServerGroupBackendServers"
+      ],
+      "SetBackendServers": [
+        "slb:SetBackendServers"
+      ],
+      "SetCACertificateName": [
+        "slb:SetCACertificateName"
+      ],
+      "SetDomainExtensionAttribute": [
+        "slb:SetDomainExtensionAttribute"
+      ],
+      "SetLoadBalancerHTTPListenerAttribute": [
+        "slb:SetLoadBalancerHTTPListenerAttribute"
+      ],
+      "SetLoadBalancerHTTPSListenerAttribute": [
+        "slb:SetLoadBalancerHTTPSListenerAttribute"
+      ],
+      "SetLoadBalancerName": [
+        "slb:SetLoadBalancerName"
+      ],
+      "SetLoadBalancerTCPListenerAttribute": [
+        "slb:SetLoadBalancerTCPListenerAttribute"
+      ],
+      "SetLoadBalancerUDPListenerAttribute": [
+        "slb:SetLoadBalancerUDPListenerAttribute"
+      ],
+      "SetRule": [
+        "slb:SetRule"
+      ],
+      "SetServerCertificateName": [
+        "slb:SetServerCertificateName"
+      ],
+      "SetVServerGroupAttribute": [
+        "slb:SetVServerGroupAttribute"
+      ],
+      "StartLoadBalancerListener": [
+        "slb:StartLoadBalancerListener"
+      ],
+      "StopLoadBalancerListener": [
+        "slb:StopLoadBalancerListener"
+      ],
+      "UploadCACertificate": [
+        "slb:UploadCACertificate"
+      ],
+      "UploadServerCertificate": [
+        "slb:UploadServerCertificate"
+      ]
+    },
+    "Product": "Slb",
+    "Required": {
+      "AddBackendServers": [
+        "LoadBalancerId"
+      ],
+      "AddVServerGroupBackendServers": [
+        "BackendServers",
+        "RegionId",
+        "VServerGroupId"
+      ],
+      "CreateDomainExtension": [
+        "Domain",
+        "ListenerPort",
+        "LoadBalancerId",
+        "RegionId"
+      ],
+      "CreateLoadBalancer": [
+        "RegionId"
+      ],
+      "CreateLoadBalancerHTTPListener": [
+        "HealthCheck",
+        "ListenerPort",
+        "LoadBalancerId"
+      ],
+      "CreateLoadBalancerHTTPSListener": [
+        "Bandwidth",
+        "HealthCheck",
+        "ListenerPort",
+        "LoadBalancerId"
+      ],
+      "CreateLoadBalancerTCPListener": [
+        "Bandwidth",
+        "ListenerPort",
+        "LoadBalancerId"
+      ],
+      "CreateLoadBalancerUDPListener": [
+        "Bandwidth",
+        "ListenerPort",
+        "LoadBalancerId"
+      ],
+      "CreateMasterSlaveServerGroup": [
+        "LoadBalancerId",
+        "RegionId"
+      ],
+      "CreateRules": [
+        "ListenerPort",
+        "LoadBalancerId",
+        "RegionId",
+        "RuleList"
+      ],
+      "CreateVServerGroup": [
+        "LoadBalancerId",
+        "RegionId"
+      ],
+      "DeleteCACertificate": [
+        "CACertificateId",
+        "RegionId"
+      ],
+      "DeleteDomainExtension": [
+        "DomainExtensionId",
+        "RegionId"
+      ],
+      "DeleteLoadBalancer": [
+        "LoadBalancerId"
+      ],
+      "DeleteLoadBalancerListener": [
+        "ListenerPort",
+        "LoadBalancerId"
+      ],
+      "DeleteMasterSlaveServerGroup": [
+        "MasterSlaveServerGroupId",
+        "RegionId"
+      ],
+      "DeleteRules": [
+        "RegionId",
+        "RuleIds"
+      ],
+      "DeleteServerCertificate": [
+        "ServerCertificateId"
+      ],
+      "DeleteVServerGroup": [
+        "RegionId",
+        "VServerGroupId"
+      ],
+      "ModifyVServerGroupBackendServers": [
+        "RegionId",
+        "VServerGroupId"
+      ],
+      "RemoveBackendServers": [
+        "BackendServers",
+        "LoadBalancerId"
+      ],
+      "RemoveVServerGroupBackendServers": [
+        "BackendServers",
+        "RegionId",
+        "VServerGroupId"
+      ],
+      "SetBackendServers": [
+        "LoadBalancerId"
+      ],
+      "SetCACertificateName": [
+        "CACertificateId",
+        "CACertificateName",
+        "RegionId"
+      ],
+      "SetDomainExtensionAttribute": [
+        "DomainExtensionId",
+        "RegionId"
+      ],
+      "SetLoadBalancerHTTPListenerAttribute": [
+        "ListenerPort",
+        "LoadBalancerId"
+      ],
+      "SetLoadBalancerHTTPSListenerAttribute": [
+        "ListenerPort",
+        "LoadBalancerId"
+      ],
+      "SetLoadBalancerName": [
+        "LoadBalancerId",
+        "LoadBalancerName"
+      ],
+      "SetLoadBalancerTCPListenerAttribute": [
+        "ListenerPort",
+        "LoadBalancerId"
+      ],
+      "SetLoadBalancerUDPListenerAttribute": [
+        "ListenerPort",
+        "LoadBalancerId"
+      ],
+      "SetRule": [
+        "RegionId",
+        "RuleId"
+      ],
+      "SetServerCertificateName": [
+        "RegionId",
+        "ServerCertificateId",
+        "ServerCertificateName"
+      ],
+      "SetVServerGroupAttribute": [
+        "RegionId",
+        "VServerGroupId"
+      ],
+      "StartLoadBalancerListener": [
+        "ListenerPort",
+        "LoadBalancerId"
+      ],
+      "StopLoadBalancerListener": [
+        "ListenerPort",
+        "LoadBalancerId"
+      ],
+      "UploadCACertificate": [
+        "CACertificate",
+        "RegionId"
+      ],
+      "UploadServerCertificate": [
+        "RegionId"
+      ]
+    },
+    "SDKModule": "github.com/alibabacloud-go/slb-20140515/v4",
+    "SDKVersion": "v4.0.14",
+    "Version": "2014-05-15"
+  },
+  "vpc": {
+    "Methods": {
+      "AllocateEipAddress": [
+        "vpc:AllocateEipAddress"
+      ],
+      "AssociateEipAddress": [
+        "vpc:AssociateEipAddress"
+      ],
+      "AssociateRouteTable": [
+        "vpc:AssociateRouteTable"
+      ],
+      "AssociateVpcCidrBlock": [
+        "vpc:AssociateVpcCidrBlock"
+      ],
+      "CreateForwardEntry": [
+        "vpc:CreateForwardEntry"
+      ],
+      "CreateNatGateway": [
+        "vpc:CreateNatGateway"
+      ],
+      "CreateNatIp": [
+        "vpc:CreateNatIp"
+      ],
+      "CreateNatIpCidr": [
+        "vpc:CreateNatIpCidr"
+      ],
+      "CreateRouteEntry": [
+        "vpc:CreateRouteEntry"
+      ],
+      "CreateRouteTable": [
+        "vpc:CreateRouteTable"
+      ],
+      "CreateSnatEntry": [
+        "vpc:CreateSnatEntry"
+      ],
+      "CreateVSwitch": [
+        "vpc:CreateVSwitch"
+      ],
+      "CreateVpc": [
+        "vpc:CreateVpc"
+      ],
+      "DeleteForwardEntry": [
+        "vpc:DeleteForwardEntry"
+      ],
+      "DeleteNatGateway": [
+        "vpc:DeleteNatGateway"
+      ],
+      "DeleteNatIp": [
+        "vpc:DeleteNatIp"
+      ],
+      "DeleteNatIpCidr": [
+        "vpc:DeleteNatIpCidr"
+      ],
+      "DeleteRouteEntry": [
+        "vpc:DeleteRouteEntry"
+      ],
+      "DeleteRouteTable": [
+        "vpc:DeleteRouteTable"
+      ],
+      "DeleteSnatEntry": [
+        "vpc:DeleteSnatEntry"
+      ],
+      "DeleteVSwitch": [
+        "vpc:DeleteVSwitch"
+      ],
+      "DeleteVpc": [
+        "vpc:DeleteVpc"
+      ],
+      "DescribeEipAddresses": [
+        "vpc:DescribeEipAddresses"
+      ],
+      "DescribeForwardTableEntries": [
+        "vpc:DescribeForwardTableEntries"
+      ],
+      "DescribeGrantRulesToCen": [
+        "vpc:DescribeGrantRulesToCen"
+      ],
+      "DescribeNatGateways": [
+        "vpc:DescribeNatGateways"
+      ],
+      "DescribeNetworkAcls": [
+        "vpc:DescribeNetworkAcls"
+      ],
+      "DescribeRouteEntryList": [
+        "vpc:DescribeRouteEntryList"
+      ],
+      "DescribeRouteTableList": [
+        "vpc:DescribeRouteTableList"
+      ],
+      "DescribeSnatTableEntries": [
+        "vpc:DescribeSnatTableEntries"
+      ],
+      "DescribeVSwitches": [
+        "vpc:DescribeVSwitches"
+      ],
+      "DescribeVirtualBorderRouters": [
+        "vpc:DescribeVirtualBorderRouters"
+      ],
+      "DescribeVpcs": [
+        "vpc:DescribeVpcs"
+      ],
+      "DescribeVpnGateways": [
+        "vpc:DescribeVpnGateways"
+      ],
+      "GrantInstanceToCen": [
+        "vpc:GrantInstanceToCen"
+      ],
+      "ListNatIpCidrs": [
+        "vpc:ListNatIpCidrs"
+      ],
+      "ListNatIps": [
+        "vpc:ListNatIps"
+      ],
+      "ModifyEipAddressAttribute": [
+        "vpc:ModifyEipAddressAttribute"
+      ],
+      "ModifyForwardEntry": [
+        "vpc:ModifyForwardEntry"
+      ],
+      "ModifyNatGatewayAttribute": [
+        "vpc:ModifyNatGatewayAttribute"
+      ],
+      "ModifyNatIpAttribute": [
+        "vpc:ModifyNatIpAttribute"
+      ],
+      "ModifyNatIpCidrAttribute": [
+        "vpc:ModifyNatIpCidrAttribute"
+      ],
+      "ModifyRouteEntry": [
+        "vpc:ModifyRouteEntry"
+      ],
+      "ModifyRouteTableAttributes": [
+        "vpc:ModifyRouteTableAttributes"
+      ],
+      "ModifySnatEntry": [
+        "vpc:ModifySnatEntry"
+      ],
+      "ModifyVSwitchAttribute": [
+        "vpc:ModifyVSwitchAttribute"
+      ],
+      "ModifyVpcAttribute": [
+        "vpc:ModifyVpcAttribute"
+      ],
+      "ReleaseEipAddress": [
+        "vpc:ReleaseEipAddress"
+      ],
+      "RevokeInstanceFromCen": [
+        "vpc:RevokeInstanceFromCen"
+      ],
+      "UnassociateEipAddress": [
+        "vpc:UnassociateEipAddress"
+      ],
+      "UnassociateRouteTable": [
+        "vpc:UnassociateRouteTable"
+      ],
+      "UnassociateVpcCidrBlock": [
+        "vpc:UnassociateVpcCidrBlock"
+      ]
+    },
+    "Product": "Vpc",
+    "Required": {
+      "AllocateEipAddress": [
+        "RegionId"
+      ],
+      "AssociateEipAddress": [
+        "AllocationId",
+        "InstanceId"
+      ],
+      "AssociateRouteTable": [
+        "RegionId",
+        "RouteTableId",
+        "VSwitchId"
+      ],
+      "AssociateVpcCidrBlock": [
+        "RegionId",
+        "VpcId"
+      ],
+      "CreateForwardEntry": [
+        "ExternalIp",
+        "ExternalPort",
+        "ForwardTableId",
+        "InternalIp",
+        "InternalPort",
+        "IpProtocol",
+        "RegionId"
+      ],
+      "CreateNatGateway": [
+        "RegionId",
+        "VpcId"
+      ],
+      "CreateNatIp": [
+        "NatGatewayId",
+        "NatIpCidr",
+        "RegionId"
+      ],
+      "CreateNatIpCidr": [
+        "NatGatewayId",
+        "NatIpCidr",
+        "RegionId"
+      ],
+      "CreateRouteEntry": [
+        "DestinationCidrBlock",
+        "RouteTableId"
+      ],
+      "CreateRouteTable": [
+        "RegionId",
+        "VpcId"
+      ],
+      "CreateSnatEntry": [
+        "RegionId",
+        "SnatTableId"
+      ],
+      "CreateVSwitch": [
+        "VpcId",
+        "ZoneId"
+      ],
+      "CreateVpc": [
+        "RegionId"
+      ],
+      "DeleteForwardEntry": [
+        "ForwardEntryId",
+        "ForwardTableId",
+        "RegionId"
+      ],
+      "DeleteNatGateway": [
+        "NatGatewayId",
+        "RegionId"
+      ],
+      "DeleteNatIp": [
+        "RegionId"
+      ],
+      "DeleteNatIpCidr": [
+        "NatGatewayId",
+        "NatIpCidr",
+        "RegionId"
+      ],
+      "DeleteRouteEntry": [],
+      "DeleteRouteTable": [
+        "RegionId",
+        "RouteTableId"
+      ],
+      "DeleteSnatEntry": [
+        "RegionId",
+        "SnatEntryId",
+        "SnatTableId"
+      ],
+      "DeleteVSwitch": [
+        "VSwitchId"
+      ],
+      "DeleteVpc": [
+        "VpcId"
+      ],
+      "GrantInstanceToCen": [
+        "CenId",
+        "CenOwnerId",
+        "InstanceId",
+        "InstanceType",
+        "RegionId"
+      ],
+      "ModifyEipAddressAttribute": [
+        "AllocationId"
+      ],
+      "ModifyForwardEntry": [
+        "ForwardEntryId",
+        "ForwardTableId",
+        "RegionId"
+      ],
+      "ModifyNatGatewayAttribute": [
+        "NatGatewayId",
+        "RegionId"
+      ],
+      "ModifyNatIpAttribute": [
+        "NatIpId",
+        "RegionId"
+      ],
+      "ModifyNatIpCidrAttribute": [
+        "NatGatewayId",
+        "NatIpCidr",
+        "RegionId"
+      ],
+      "ModifyRouteEntry": [
+        "RegionId"
+      ],
+      "ModifyRouteTableAttributes": [
+        "RegionId",
+        "RouteTableId"
+      ],
+      "ModifySnatEntry": [
+        "RegionId",
+        "SnatEntryId",
+        "SnatTableId"
+      ],
+      "ModifyVSwitchAttribute": [
+        "VSwitchId"
+      ],
+      "ModifyVpcAttribute": [
+        "VpcId"
+      ],
+      "ReleaseEipAddress": [
+        "AllocationId"
+      ],
+      "RevokeInstanceFromCen": [
+        "CenId",
+        "CenOwnerId",
+        "InstanceId",
+        "InstanceType",
+        "RegionId"
+      ],
+      "UnassociateEipAddress": [
+        "AllocationId"
+      ],
+      "UnassociateRouteTable": [
+        "RegionId",
+        "RouteTableId",
+        "VSwitchId"
+      ],
+      "UnassociateVpcCidrBlock": [
+        "RegionId",
+        "VpcId"
+      ]
+    },
+    "SDKModule": "github.com/alibabacloud-go/vpc-20160428/v7",
+    "SDKVersion": "v7.4.0",
+    "Version": "2016-04-28"
+  }
+}
