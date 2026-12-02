@@ -86,8 +86,8 @@ github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBA
 github.com/envoyproxy/go-control-plane v0.9.0/go.mod h1:YTl/9mNaCwkRvm6d1a2C3ymFceY/DCBVvsKhRF0iEA4=
 github.com/envoyproxy/go-control-plane v0.9.4/go.mod h1:6rpuAdCZL397s3pYoYcLgu1mIlRU8Am5FuJP05cCM98=
 github.com/envoyproxy/protoc-gen-validate v0.1.0/go.mod h1:iSmxcyjqTsJpI2R4NaDN7+kN2VEUnK/pcBlmesArF7c=
-github.com/gatework/cloudnet v0.1.0 h1:ri/sd512drIVCuM3jglIW8Da28R6hzwy+/0edA+Z8OM=
-github.com/gatework/cloudnet v0.1.0/go.mod h1:BXzZ/TDHG1Hxe1/0HBrBKAIe7OhlvAlZ27q8TapYTWQ=
+github.com/gatework/cloudnet v0.1.1 h1:5XvBKrgNlTMnLSw3Wsvl0neiln8W2lUtC/XlzeLQtOw=
+github.com/gatework/cloudnet v0.1.1/go.mod h1:BXzZ/TDHG1Hxe1/0HBrBKAIe7OhlvAlZ27q8TapYTWQ=
 github.com/gofrs/flock v0.13.2 h1:9o62TArG4T0f8L46kSf8sLtNUGvJEfiCK9md7/ilko0=
 github.com/gofrs/flock v0.13.2/go.mod h1:OEjpF6MC2Plt1fLXTTgXwnZohWbs/Alxf2i1qTne/Vg=
 github.com/golang/glog v0.0.0-20160126235308-23def4e6c14b/go.mod h1:SBH7ygxi8pfUlaOkMMuAQtPIUF8ecWP5IEl/CR7VP2Q=

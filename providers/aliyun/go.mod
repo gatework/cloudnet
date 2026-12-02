@@ -17,7 +17,7 @@ require (
 	github.com/alibabacloud-go/tea v1.5.2
 	github.com/alibabacloud-go/vpc-20160428/v7 v7.4.0
 	github.com/aliyun/credentials-go v1.4.5
-	github.com/gatework/cloudnet v0.1.0
+	github.com/gatework/cloudnet v0.1.1
 )
 
 require (
