@@ -18,7 +18,7 @@ go get github.com/gatework/cloudnet@v0.1.0
 go get github.com/gatework/cloudnet/providers/aliyun@v0.1.0
 ```
 
-在源码根目录可使用随仓库提供的 `go.work` 构建并验收全部模块。
+在源码根目录运行以下命令。日常构建使用模块声明的已发布依赖。`make check` 分别验证三个模块，再用临时工作区联测当前源码。
 
 ```sh
 make build
@@ -92,3 +92,5 @@ cn state backup "$demo_dir/backup.db"
 - [跨账号 CEN、NAT 边界防火墙、双向路由变更](examples/network/README.md)
 - [公网证书、负载交付与 CDN、DCDN、ESA 联动](examples/delivery/README.md)
 - [本地验收证据及后续实云验收范围](docs/acceptance.md)
+- [开发规范、CI 与多模块发布](docs/release.md)
+- [运维术语](GLOSSARY.md) · [变更记录](CHANGELOG.md)

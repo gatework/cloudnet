@@ -1,0 +1,13 @@
+declared:
+  - ./cmd/cloudnet
+  - ./internal/app
+
+rules:
+  - name: the command delegates cloud operations to the application
+    packages: [./cmd/cloudnet]
+    only_local: [./internal/app]
+    deny: [github.com/gatework/cloudnet, github.com/gatework/cloudnet/providers/..., github.com/alibabacloud-go/...]
+
+  - name: the application reaches cloud SDKs and SQLite through its modules
+    packages: [./internal/app]
+    deny: [github.com/alibabacloud-go/..., modernc.org/sqlite, database/sql, ./cmd/...]

@@ -1,5 +1,6 @@
 """Run operator workflows against the built binary, a temporary DB and synthetic evidence."""
 
+import argparse
 import csv
 import io
 import json
@@ -171,5 +172,8 @@ def verify(work):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path, nargs="?", default=BINARY)
+    BINARY = parser.parse_args().binary.resolve()
     with TemporaryDirectory(prefix="cloudnet-cli-") as directory:
         verify(Path(directory))

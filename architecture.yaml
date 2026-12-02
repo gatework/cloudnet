@@ -1,0 +1,13 @@
+# The core SDK stores evidence, probes TLS, and coordinates changes.
+# Cloud API clients and command-line presentation belong to separate modules.
+declared:
+  - .
+rules:
+  - name: shared operations are independent of provider SDKs and the CLI
+    packages: [.]
+    deny:
+      - ./providers/...
+      - ./cli/...
+      - github.com/alibabacloud-go/...
+      - github.com/aliyun/...
+      - github.com/spf13/cobra

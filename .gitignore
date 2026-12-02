@@ -3,3 +3,6 @@
 *.db-wal
 *.db-shm
 *.db.locks/
+/dist/
+go.work
+go.work.sum

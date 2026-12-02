@@ -29,8 +29,8 @@
 make verify-cli
 make check
 make race
-go test -count=1 -run TestSignedRouteChangeRecovery ./providers/aliyun
-go test -count=1 -run TestOperatorWorkflowExamples ./cli/internal/app
+GOWORK=off go -C providers/aliyun test -count=1 -run TestSignedRouteChangeRecovery ./...
+GOWORK=off go -C cli test -count=1 -run TestOperatorWorkflowExamples ./internal/app
 ```
 
 [双账号样例与 CLI 查询预期结果](../examples/offline/README.md) · [使用签名请求的路由恢复测试](../providers/aliyun/network_transport_test.go) · [工作流验收入口](../cli/internal/app/examples_test.go)
